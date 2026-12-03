@@ -15,6 +15,7 @@ local AssetS   = ref(game:GetService("AssetService"))
 local RunS     = ref(game:GetService("RunService"))
 local CAS      = ref(game:GetService("ContextActionService"))
 local Stats    = ref(game:GetService("Stats"))
+local SoundS   = ref(game:GetService("SoundService"))
 local WS       = ref(workspace)
 local LP       = Players.LocalPlayer
 while not LP do task.wait() end
@@ -64,6 +65,40 @@ local function stealthGui(g)
     if prot then pcall(prot, g) end
     if h then if pcall(function() g.Parent = h end) then return true end end
     return pcall(function() g.Parent = game:GetService("CoreGui") end)
+end
+
+-- ============================== звук бинда ==============================
+
+local SOUND = { on = true, id = "rbxasset://sounds/electronicpingshort.wav", vol = 0.45 }
+local lastBindSound = 0
+
+local function normalizeId(id)
+    if not id then return nil end
+    id = tostring(id):gsub("%s", "")
+    if id == "" then return nil end
+    if id:match("^%d+$") then return "rbxassetid://" .. id end
+    if id:match("^rbxasset") then return id end
+    return nil
+end
+
+local function playBindSound()
+    if not SOUND.on then return end
+    local src = normalizeId(SOUND.id)
+    if not src then return end
+    local s = Instance.new("Sound")
+    s.Name = "SleepBindSound"
+    s.SoundId = src
+    s.Volume = SOUND.vol
+    s.Parent = SoundS
+    pcall(function() SoundS:PlayLocalSound(s) end)
+    task.delay(4, function() pcall(function() s:Destroy() end) end)
+end
+
+local function bindSound()
+    local now = os.clock()
+    if now - lastBindSound < 0.08 then return end
+    lastBindSound = now
+    pcall(playBindSound)
 end
 
 -- ============================== поиск целей ==============================
@@ -594,20 +629,298 @@ end
 local function cleanupParts(list)
     if not partsFolder or not partsFolder.Parent then return end
     for _, p in ipairs(partsFolder:GetChildren()) do
-        local w = p:FindFirstChildWhichIsA("WeldConstraint")
-        local alive = false
-        if w then
-            for i = 1, #list do
-                local c = list[i]
-                if (w.Part0 and w.Part0:IsDescendantOf(c)) or (w.Part1 and w.Part1:IsDescendantOf(c)) then
-                    alive = true
-                    break
+        if not p:GetAttribute("SleepTail") then
+            local w = p:FindFirstChildWhichIsA("WeldConstraint")
+            local alive = false
+            if w then
+                for i = 1, #list do
+                    local c = list[i]
+                    if (w.Part0 and w.Part0:IsDescendantOf(c)) or (w.Part1 and w.Part1:IsDescendantOf(c)) then
+                        alive = true
+                        break
+                    end
                 end
             end
+            if not alive then pcall(function() p:Destroy() end) end
         end
-        if not alive then pcall(function() p:Destroy() end) end
     end
     if meshCache and not meshCache.Parent then meshCache = nil end
+end
+
+-- ============================== ушки и хвост ==============================
+
+local FUR = { on = false, color = Color3.fromRGB(246, 236, 255), inner = Color3.fromRGB(255, 170, 208), size = 1, sway = 1 }
+local EAR_ATTR = "SleepEarPart"
+local TAIL_ATTR = "SleepTail"
+local furChar = nil
+local furEars = {}
+local furTail = {}
+local furAnim = nil
+
+local FUR_COLORS = {
+    { name = "Снег",  color = Color3.fromRGB(246, 236, 255), inner = Color3.fromRGB(255, 170, 208) },
+    { name = "Уголь", color = Color3.fromRGB(46, 44, 56),    inner = Color3.fromRGB(226, 130, 170) },
+    { name = "Крем",  color = Color3.fromRGB(255, 214, 170), inner = Color3.fromRGB(255, 150, 140) },
+    { name = "Роза",  color = Color3.fromRGB(255, 176, 214), inner = Color3.fromRGB(255, 120, 175) },
+    { name = "Лаван", color = Color3.fromRGB(198, 172, 255), inner = Color3.fromRGB(160, 120, 255) },
+    { name = "Мята",  color = Color3.fromRGB(168, 250, 214), inner = Color3.fromRGB(90, 220, 180) },
+    { name = "Небо",  color = Color3.fromRGB(168, 210, 255), inner = Color3.fromRGB(100, 160, 255) },
+    { name = "Золот", color = Color3.fromRGB(255, 226, 140), inner = Color3.fromRGB(255, 190, 80) },
+}
+
+local function clearFur()
+    for i = 1, #furEars do pcall(function() furEars[i]:Destroy() end) end
+    for i = 1, #furTail do pcall(function() furTail[i]:Destroy() end) end
+    furEars, furTail, furChar = {}, {}, nil
+    if furAnim then pcall(function() furAnim:Disconnect() end) furAnim = nil end
+end
+
+local function furPart(name, size, color, meshType)
+    local p = Instance.new("Part")
+    p.Name = name
+    p.Size = size
+    p.Color = color
+    p.Material = Enum.Material.SmoothPlastic
+    p.Anchored = false
+    p.CanCollide = false
+    p.CanQuery = false
+    p.CanTouch = false
+    p.CastShadow = true
+    pcall(function() p.Massless = true end)
+    local m = Instance.new("SpecialMesh")
+    m.MeshType = meshType
+    m.Parent = p
+    return p
+end
+
+local function buildEar(head, side, sign)
+    local ear = furPart("SleepEar" .. side, Vector3.new(0.40, 0.58, 0.16) * FUR.size, FUR.color, Enum.MeshType.Pyramid)
+    ear:SetAttribute(EAR_ATTR, true)
+    ear.CFrame = head.CFrame
+        * CFrame.new(sign * 0.30 * head.Size.X, head.Size.Y * 0.5 + 0.05, -0.02)
+        * CFrame.Angles(math.rad(-8), 0, math.rad(sign * -22))
+    ear.Parent = getFolder()
+
+    local inner = furPart("SleepEarInner" .. side, ear.Size * Vector3.new(0.52, 0.62, 0.55), FUR.inner, Enum.MeshType.Pyramid)
+    inner:SetAttribute(EAR_ATTR, true)
+    inner.CastShadow = false
+    inner.CFrame = ear.CFrame * CFrame.new(0, -0.02, -0.075)
+    inner.Parent = getFolder()
+
+    for _, p in ipairs({ ear, inner }) do
+        local w = Instance.new("WeldConstraint")
+        w.Part0 = p
+        w.Part1 = head
+        w.Parent = p
+        table.insert(furEars, p)
+    end
+end
+
+local function buildTail(n)
+    for i = 1, n do
+        local t = i / n
+        local s = (0.26 - t * 0.13) * FUR.size
+        local p = furPart("SleepTail" .. i, Vector3.new(s, s, s), FUR.color, Enum.MeshType.Sphere)
+        p.Anchored = true
+        p:SetAttribute(TAIL_ATTR, true)
+        p.Parent = getFolder()
+        furTail[i] = p
+    end
+end
+
+local function tailAnim()
+    if furAnim then return end
+    furAnim = track(RunS.RenderStepped:Connect(function()
+        local char = furChar
+        if not char or not char.Parent then return end
+        local root = char:FindFirstChild("HumanoidRootPart")
+        if not root then return end
+        local t = os.clock()
+        local base = root.CFrame
+        local acc = CFrame.new(0, root.Size.Y * 0.15, root.Size.Z * 0.5)
+            * CFrame.Angles(math.rad(-18), 0, 0)
+        for i = 1, #furTail do
+            local seg = furTail[i]
+            if not seg or not seg.Parent then continue end
+            local swayY = math.sin(t * 2.2 * FUR.sway + i * 0.55) * math.rad(7) * FUR.sway
+            local swayX = math.sin(t * 1.7 * FUR.sway + i * 0.4) * math.rad(3)
+            acc = acc * CFrame.Angles(math.rad(-7) + swayX, swayY, 0)
+            acc = acc * CFrame.new(0, 0, seg.Size.Z * 0.5)
+            seg.CFrame = base * acc
+        end
+    end))
+end
+
+local function applyFur(char, on)
+    if not on then clearFur() return end
+    if not char or furChar == char then return end
+    clearFur()
+    local head = char:FindFirstChild("Head")
+    local root = char:FindFirstChild("HumanoidRootPart")
+    if not head or not head:IsA("BasePart") or not root then return end
+    furChar = char
+    local ok = pcall(function()
+        buildEar(head, "R", 1)
+        buildEar(head, "L", -1)
+        buildTail(9)
+        tailAnim()
+    end)
+    if not ok then clearFur() end
+end
+
+-- ============================== чулки ==============================
+
+local STOCK = { on = false, color = Color3.fromRGB(38, 34, 46), lace = Color3.fromRGB(248, 242, 255) }
+local STOCK_ATTR = "SleepStocking"
+local savedPants = setmetatable({}, { __mode = "k" })
+
+local STOCK_COLORS = {
+    { name = "Уголь", color = Color3.fromRGB(38, 34, 46) },
+    { name = "Чёрн",  color = Color3.fromRGB(18, 18, 22) },
+    { name = "Белый", color = Color3.fromRGB(248, 244, 255) },
+    { name = "Роза",  color = Color3.fromRGB(255, 168, 205) },
+}
+
+local function findLegSide(char, side)
+    local upper, lower, foot
+    for _, d in ipairs(char:GetChildren()) do
+        if d:IsA("BasePart") then
+            local n = d.Name
+            if n == side .. "UpperLeg" or n == side .. " Leg" or n == side .. "Leg" then
+                upper = d
+            elseif n == side .. "LowerLeg" or n == side .. " Lower Leg" then
+                lower = d
+            elseif n == side .. "Foot" or n == side .. " Foot" then
+                foot = d
+            end
+        end
+    end
+    return upper, lower, foot
+end
+
+local function hidePants(char)
+    local p = char:FindFirstChildOfClass("Pants")
+    if not p then return end
+    if not savedPants[char] then
+        savedPants[char] = { tpl = p.PantsTemplate, color = p.Color3 }
+    end
+    pcall(function() p:Destroy() end)
+end
+
+local function restorePants(char)
+    local s = savedPants[char]
+    savedPants[char] = nil
+    if not s then return end
+    local p = Instance.new("Pants")
+    p.PantsTemplate = s.tpl
+    p.Color3 = s.color
+    p.Parent = char
+end
+
+local function clearStockings()
+    if not partsFolder or not partsFolder.Parent then return end
+    for _, p in ipairs(partsFolder:GetChildren()) do
+        if p:GetAttribute(STOCK_ATTR) then pcall(function() p:Destroy() end) end
+    end
+end
+
+local function hasStockings(char)
+    if not partsFolder or not partsFolder.Parent then return false end
+    for _, p in ipairs(partsFolder:GetChildren()) do
+        if p:GetAttribute(STOCK_ATTR) then
+            local w = p:FindFirstChildWhichIsA("WeldConstraint")
+            if w and w.Part1 and w.Part1:IsDescendantOf(char) then return true end
+        end
+    end
+    return false
+end
+
+local function stockPart(w, len, cf, color, name)
+    local p = Instance.new("Part")
+    p.Name = name
+    p.Size = Vector3.new(w, len, w)
+    p.CFrame = cf
+    p.Anchored = false
+    p.CanCollide = false
+    p.CanQuery = false
+    p.CanTouch = false
+    p.CastShadow = false
+    p.Material = Enum.Material.Fabric
+    p.Color = color
+    p.TopSurface = Enum.SurfaceType.Smooth
+    p.BottomSurface = Enum.SurfaceType.Smooth
+    pcall(function() p.Massless = true end)
+    p:SetAttribute(STOCK_ATTR, true)
+    p.Parent = getFolder()
+    return p
+end
+
+local function weldTo(part, other)
+    local w = Instance.new("WeldConstraint")
+    w.Part0 = part
+    w.Part1 = other
+    w.Parent = part
+end
+
+local function buildStocking(side, upper, lower)
+    local w = math.clamp(math.max(upper.Size.X, upper.Size.Z) * 1.08, 0.28, 1.1)
+
+    local top = upper.CFrame * CFrame.new(0, upper.Size.Y * 0.22, 0)
+    local knee = upper.CFrame * CFrame.new(0, -upper.Size.Y * 0.5, 0)
+
+    local a, b = top.Position, knee.Position
+    local len = math.clamp((a - b).Magnitude, 0.3, 6)
+    local up = (a - b).Magnitude > 1e-3 and (a - b).Unit or Vector3.new(0, 1, 0)
+    local mid = (a + b) / 2
+
+    local p1 = stockPart(w, len, CFrame.lookAt(mid, mid + upper.CFrame.RightVector, up), STOCK.color, "SleepStocking" .. side .. "U")
+    weldTo(p1, upper)
+
+    local lace = stockPart(w * 1.16, 0.22, CFrame.lookAt(a, a + upper.CFrame.RightVector, up), STOCK.lace, "SleepStockingLace" .. side)
+    weldTo(lace, upper)
+
+    if lower then
+        local c = lower.CFrame * CFrame.new(0, lower.Size.Y * 0.5, 0)
+        local d = lower.CFrame * CFrame.new(0, -lower.Size.Y * 0.5, 0)
+        local len2 = math.clamp((c.Position - d.Position).Magnitude, 0.2, 6)
+        local up2 = (c.Position - d.Position).Magnitude > 1e-3 and (c.Position - d.Position).Unit or Vector3.new(0, 1, 0)
+        local mid2 = (c.Position + d.Position) / 2
+        local p2 = stockPart(w * 0.95, len2, CFrame.lookAt(mid2, mid2 + lower.CFrame.RightVector, up2), STOCK.color, "SleepStocking" .. side .. "L")
+        weldTo(p2, lower)
+    end
+end
+
+local function applyStockings(char, on)
+    if not char then return end
+    if not on then
+        clearStockings()
+        restorePants(char)
+        return
+    end
+    hidePants(char)
+    if hasStockings(char) then return end
+    pcall(function()
+        for _, side in ipairs({ "Left", "Right" }) do
+            local upper, lower = findLegSide(char, side)
+            if upper then buildStocking(side, upper, lower) end
+        end
+    end)
+end
+
+local function refreshFur()
+    clearFur()
+    if FUR.on then
+        local c = myChar()
+        if c then pcall(applyFur, c, true) end
+    end
+end
+
+local function refreshStock()
+    clearStockings()
+    if STOCK.on then
+        local c = LP.Character or myChar()
+        if c then pcall(applyStockings, c, true) end
+    end
 end
 
 -- ============================== ввод ==============================
@@ -859,7 +1172,6 @@ local function auraBase(made, tex, rate)
     return e
 end
 
--- аттачмент на руте: круг всегда горизонтальный, высота задаётся отдельно
 local function spinAtt(made, radius, y, phase)
     local a = Instance.new("Attachment")
     a.Name = "SleepAuraSpin"
@@ -1669,6 +1981,14 @@ local function enforce()
         end
     end
 
+    if n > 0 and (FUR.on or STOCK.on) then
+        local mine = LP.Character or myChar()
+        if mine then
+            if FUR.on then pcall(applyFur, mine, true) end
+            if STOCK.on then pcall(applyStockings, mine, true) end
+        end
+    end
+
     if n > 0 then pcall(cleanupParts, list) end
 
     if AURA.on then
@@ -1754,6 +2074,9 @@ local function watchChar(char)
     end))
 
     track(char.ChildAdded:Connect(function(d)
+        if d:IsA("Pants") and STOCK.on then
+            task.defer(function() pcall(hidePants, char) end)
+        end
         if not CONFIG.korblox then return end
         if d:IsA("CharacterMesh") and d.BodyPart == Enum.BodyPart.RightLeg and d.Name ~= "SleepKorblox" then
             pcall(function() d:Destroy() end)
@@ -1829,8 +2152,32 @@ local hudFrame, hudFps, hudPing
 local pages, tabBtns, activeTab = {}, {}, nil
 local statusLabel, statusToken = nil, 0
 local setHeadless, setKorblox, setForce, setBoost, setInf, setAura, setNoClip, setHudRow
+local setFur, setStock, setSoundRow
 
 local function tw(o, t, p) TweenS:Create(o, TweenInfo.new(t), p):Play() end
+
+local function twe(o, t, p, style, dir)
+    TweenS:Create(o, TweenInfo.new(t, style or Enum.EasingStyle.Quad, dir or Enum.EasingDirection.Out), p):Play()
+end
+
+local function ripple(parent)
+    local r = Instance.new("Frame")
+    r.Size = UDim2.fromOffset(6, 6)
+    r.Position = UDim2.new(0.5, -3, 0.5, -3)
+    r.AnchorPoint = Vector2.new(0, 0)
+    r.BackgroundColor3 = ACCENT
+    r.BackgroundTransparency = 0.6
+    r.BorderSizePixel = 0
+    r.ZIndex = 6
+    r.Parent = parent
+    Instance.new("UICorner", r).CornerRadius = UDim.new(1, 0)
+    TweenS:Create(r, TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+        Size = UDim2.fromOffset(220, 220),
+        Position = UDim2.new(0.5, -110, 0.5, -110),
+        BackgroundTransparency = 1,
+    }):Play()
+    task.delay(0.55, function() pcall(function() r:Destroy() end) end)
+end
 
 local function status(text, color)
     if not statusLabel then return end
@@ -1838,7 +2185,9 @@ local function status(text, color)
     local token = statusToken
     statusLabel.Text = text
     statusLabel.TextColor3 = color or ACCENT
+    statusLabel.Position = UDim2.fromOffset(6, 2)
     tw(statusLabel, 0.12, { TextTransparency = 0 })
+    twe(statusLabel, 0.22, { Position = UDim2.fromOffset(6, 0) })
     task.delay(1.8, function()
         if statusToken == token then tw(statusLabel, 0.5, { TextTransparency = 1 }) end
     end)
@@ -1874,8 +2223,11 @@ local function row(text, default, cb, h)
     r.Size = UDim2.new(1, -8, 0, h or 30)
     r.BackgroundColor3 = ROW
     r.BorderSizePixel = 0
+    r.ClipsDescendants = true
     r.Parent = panel
     Instance.new("UICorner", r).CornerRadius = UDim.new(0, 8)
+
+    local sc = Instance.new("UIScale", r)
 
     local l = Instance.new("TextLabel")
     l.Size = UDim2.new(1, -56, 1, 0)
@@ -1906,8 +2258,8 @@ local function row(text, default, cb, h)
 
     local state = default
     local function paint(v)
-        tw(t, 0.14, { BackgroundColor3 = v and ACCENT or OFF })
-        tw(k, 0.14, { Position = v and UDim2.fromOffset(19, 3) or UDim2.fromOffset(3, 3) })
+        tw(t, 0.16, { BackgroundColor3 = v and ACCENT or OFF })
+        twe(k, 0.2, { Position = v and UDim2.fromOffset(19, 3) or UDim2.fromOffset(3, 3) }, Enum.EasingStyle.Back)
     end
 
     local btn = Instance.new("TextButton")
@@ -1920,8 +2272,19 @@ local function row(text, default, cb, h)
         paint(state)
         task.spawn(function() pcall(cb, state) end)
     end)
-    btn.MouseEnter:Connect(function() tw(r, 0.12, { BackgroundColor3 = ROW:Lerp(Color3.new(1, 1, 1), 0.07) }) end)
-    btn.MouseLeave:Connect(function() tw(r, 0.12, { BackgroundColor3 = ROW }) end)
+    btn.MouseButton1Down:Connect(function()
+        ripple(r)
+        twe(sc, 0.09, { Scale = 0.985 })
+    end)
+    btn.MouseButton1Up:Connect(function() twe(sc, 0.16, { Scale = 1.015 }) end)
+    btn.MouseEnter:Connect(function()
+        tw(r, 0.14, { BackgroundColor3 = ROW:Lerp(Color3.new(1, 1, 1), 0.08) })
+        twe(sc, 0.16, { Scale = 1.015 })
+    end)
+    btn.MouseLeave:Connect(function()
+        tw(r, 0.16, { BackgroundColor3 = ROW })
+        twe(sc, 0.16, { Scale = 1 })
+    end)
 
     return function(v)
         state = v
@@ -1935,8 +2298,10 @@ local function button(text, cb, highlight)
     r.Size = UDim2.new(1, -8, 0, 28)
     r.BackgroundColor3 = ROW
     r.BorderSizePixel = 0
+    r.ClipsDescendants = true
     r.Parent = panel
     Instance.new("UICorner", r).CornerRadius = UDim.new(0, 8)
+    local sc = Instance.new("UIScale", r)
 
     local l = Instance.new("TextLabel")
     l.Size = UDim2.fromScale(1, 1)
@@ -1957,8 +2322,19 @@ local function button(text, cb, highlight)
         task.delay(0.25, function() tw(l, 0.2, { TextColor3 = highlight and ACCENT or TEXT }) end)
         task.spawn(function() pcall(cb) end)
     end)
-    btn.MouseEnter:Connect(function() tw(r, 0.12, { BackgroundColor3 = ROW:Lerp(Color3.new(1, 1, 1), 0.07) }) end)
-    btn.MouseLeave:Connect(function() tw(r, 0.12, { BackgroundColor3 = ROW }) end)
+    btn.MouseButton1Down:Connect(function()
+        ripple(r)
+        twe(sc, 0.09, { Scale = 0.985 })
+    end)
+    btn.MouseButton1Up:Connect(function() twe(sc, 0.16, { Scale = 1.015 }) end)
+    btn.MouseEnter:Connect(function()
+        tw(r, 0.14, { BackgroundColor3 = ROW:Lerp(Color3.new(1, 1, 1), 0.08) })
+        twe(sc, 0.16, { Scale = 1.015 })
+    end)
+    btn.MouseLeave:Connect(function()
+        tw(r, 0.16, { BackgroundColor3 = ROW })
+        twe(sc, 0.16, { Scale = 1 })
+    end)
     return l
 end
 
@@ -1967,18 +2343,21 @@ local function chip(parent, text, cb, color)
     b.BackgroundColor3 = ROW
     b.BorderSizePixel = 0
     b.AutoButtonColor = false
+    b.ClipsDescendants = true
     b.Font = Enum.Font.GothamBold
     b.TextSize = 9
     b.TextColor3 = TEXT
     b.Text = text
     b.Parent = parent
     Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
+    local sc = Instance.new("UIScale", b)
     if color then
         local dot = Instance.new("Frame")
         dot.Size = UDim2.fromOffset(8, 8)
         dot.Position = UDim2.new(0, 5, 0.5, -4)
         dot.BackgroundColor3 = color
         dot.BorderSizePixel = 0
+        dot.ZIndex = 2
         dot.Parent = b
         Instance.new("UICorner", dot).CornerRadius = UDim.new(1, 0)
         b.TextXAlignment = Enum.TextXAlignment.Center
@@ -1986,8 +2365,18 @@ local function chip(parent, text, cb, color)
     end
     b.MouseButton1Click:Connect(function()
         tw(b, 0.1, { BackgroundColor3 = ACCENT, TextColor3 = BG })
-        task.delay(0.22, function() tw(b, 0.22, { BackgroundColor3 = ROW, TextColor3 = TEXT }) end)
+        task.delay(0.22, function() tw(b, 0.24, { BackgroundColor3 = ROW, TextColor3 = TEXT }) end)
         task.spawn(function() pcall(cb) end)
+    end)
+    b.MouseButton1Down:Connect(function() twe(sc, 0.09, { Scale = 0.94 }) end)
+    b.MouseButton1Up:Connect(function() twe(sc, 0.16, { Scale = 1.04 }) end)
+    b.MouseEnter:Connect(function()
+        tw(b, 0.14, { BackgroundColor3 = ROW:Lerp(Color3.new(1, 1, 1), 0.1) })
+        twe(sc, 0.16, { Scale = 1.04 })
+    end)
+    b.MouseLeave:Connect(function()
+        tw(b, 0.16, { BackgroundColor3 = ROW })
+        twe(sc, 0.16, { Scale = 1 })
     end)
     return b
 end
@@ -2075,28 +2464,89 @@ local function slider(text, min, max, default, cb, step, fmt)
     end))
 end
 
+local function textbox(text, default, cb)
+    local r = Instance.new("Frame")
+    r.Size = UDim2.new(1, -8, 0, 46)
+    r.BackgroundColor3 = ROW
+    r.BorderSizePixel = 0
+    r.Parent = panel
+    Instance.new("UICorner", r).CornerRadius = UDim.new(0, 8)
+
+    local l = Instance.new("TextLabel")
+    l.Size = UDim2.new(1, -20, 0, 14)
+    l.Position = UDim2.fromOffset(10, 5)
+    l.BackgroundTransparency = 1
+    l.Font = Enum.Font.GothamSemibold
+    l.TextSize = 10
+    l.TextColor3 = SUB
+    l.TextXAlignment = Enum.TextXAlignment.Left
+    l.Text = text
+    l.Parent = r
+
+    local box = Instance.new("TextBox")
+    box.Size = UDim2.new(1, -20, 0, 19)
+    box.Position = UDim2.fromOffset(10, 22)
+    box.BackgroundColor3 = BG
+    box.BorderSizePixel = 0
+    box.Font = Enum.Font.GothamMedium
+    box.TextSize = 10
+    box.TextColor3 = TEXT
+    box.TextXAlignment = Enum.TextXAlignment.Left
+    box.PlaceholderText = "id или rbxasset://..."
+    box.PlaceholderColor3 = SUB
+    box.Text = default or ""
+    box.ClearTextOnFocus = false
+    box.Parent = r
+    Instance.new("UICorner", box).CornerRadius = UDim.new(0, 6)
+    local bs = Instance.new("UIStroke", box)
+    bs.Color = STROKE
+    bs.Thickness = 1
+    bs.Transparency = 0.35
+
+    box.Focused:Connect(function() tw(bs, 0.14, { Color = ACCENT, Transparency = 0 }) end)
+    box.FocusLost:Connect(function()
+        tw(bs, 0.16, { Color = STROKE, Transparency = 0.35 })
+        task.spawn(function() pcall(cb, box.Text) end)
+    end)
+    return box
+end
+
 local function setOpen(force)
     if not shellRef then return end
     open = force ~= nil and force or not open
     if open then
         shellRef.Visible = true
         shellRef.BackgroundTransparency = 1
-        shellRef.Size = UDim2.fromOffset(480, 320)
-        tw(shellRef, 0.18, { BackgroundTransparency = 0.05, Size = UDim2.fromOffset(500, 360) })
+        shellRef.Size = UDim2.fromOffset(462, 330)
+        TweenS:Create(shellRef, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+            BackgroundTransparency = 0.05,
+            Size = UDim2.fromOffset(500, 360),
+        }):Play()
     else
-        tw(shellRef, 0.14, { BackgroundTransparency = 1, Size = UDim2.fromOffset(480, 320) })
-        task.delay(0.16, function() if not open and shellRef then shellRef.Visible = false end end)
+        TweenS:Create(shellRef, TweenInfo.new(0.17, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+            BackgroundTransparency = 1,
+            Size = UDim2.fromOffset(472, 340),
+        }):Play()
+        task.delay(0.19, function() if not open and shellRef then shellRef.Visible = false end end)
     end
 end
 
 local function setTab(id)
     activeTab = id
-    for k, p in pairs(pages) do p.Visible = (k == id) end
+    for k, p in pairs(pages) do
+        if k == id then
+            p.Visible = true
+            p.Position = UDim2.fromOffset(4, 78)
+            twe(p, 0.18, { Position = UDim2.fromOffset(4, 72) })
+        else
+            p.Visible = false
+        end
+    end
     for k, b in pairs(tabBtns) do
         if k == id then
-            tw(b, 0.15, { BackgroundColor3 = ACCENT, TextColor3 = BG })
+            tw(b, 0.16, { BackgroundColor3 = ACCENT, TextColor3 = BG })
         else
-            tw(b, 0.15, { BackgroundColor3 = ROW, TextColor3 = SUB })
+            tw(b, 0.16, { BackgroundColor3 = ROW, TextColor3 = SUB })
         end
     end
 end
@@ -2114,10 +2564,10 @@ local function setHud(on)
     if on then
         hudFrame.Visible = true
         hudFrame.BackgroundTransparency = 1
-        tw(hudFrame, 0.18, { BackgroundTransparency = 0.12 })
+        twe(hudFrame, 0.22, { BackgroundTransparency = 0.12 })
     else
-        tw(hudFrame, 0.14, { BackgroundTransparency = 1 })
-        task.delay(0.15, function() if not HUD.on and hudFrame then hudFrame.Visible = false end end)
+        twe(hudFrame, 0.16, { BackgroundTransparency = 1 })
+        task.delay(0.17, function() if not HUD.on and hudFrame then hudFrame.Visible = false end end)
     end
 end
 
@@ -2326,9 +2776,9 @@ local function build()
     Instance.new("UICorner", dot).CornerRadius = UDim.new(1, 0)
     task.spawn(function()
         while dot.Parent do
-            tw(dot, 0.9, { BackgroundTransparency = 0.55 })
+            twe(dot, 0.9, { BackgroundTransparency = 0.55 })
             task.wait(0.95)
-            tw(dot, 0.9, { BackgroundTransparency = 0 })
+            twe(dot, 0.9, { BackgroundTransparency = 0 })
             task.wait(0.95)
         end
     end)
@@ -2368,8 +2818,8 @@ local function build()
     close.Parent = head
     Instance.new("UICorner", close).CornerRadius = UDim.new(0, 6)
     close.MouseButton1Click:Connect(function() setOpen(false) end)
-    close.MouseEnter:Connect(function() tw(close, 0.12, { BackgroundColor3 = ACCENT, TextColor3 = BG }) end)
-    close.MouseLeave:Connect(function() tw(close, 0.12, { BackgroundColor3 = ROW, TextColor3 = SUB }) end)
+    close.MouseEnter:Connect(function() tw(close, 0.14, { BackgroundColor3 = ACCENT, TextColor3 = BG }) end)
+    close.MouseLeave:Connect(function() tw(close, 0.14, { BackgroundColor3 = ROW, TextColor3 = SUB }) end)
 
     local bar = Instance.new("Frame")
     bar.Size = UDim2.new(1, -8, 0, 24)
@@ -2394,8 +2844,17 @@ local function build()
         b.Text = t.label
         b.Parent = bar
         Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
+        local bsc = Instance.new("UIScale", b)
         tabBtns[t.id] = b
         b.MouseButton1Click:Connect(function() setTab(t.id) end)
+        b.MouseEnter:Connect(function()
+            twe(bsc, 0.16, { Scale = 1.07 })
+            if activeTab ~= t.id then tw(b, 0.14, { TextColor3 = TEXT }) end
+        end)
+        b.MouseLeave:Connect(function()
+            twe(bsc, 0.16, { Scale = 1 })
+            if activeTab ~= t.id then tw(b, 0.14, { TextColor3 = SUB }) end
+        end)
 
         local p = Instance.new("ScrollingFrame")
         p.Size = UDim2.new(1, -8, 1, -92)
@@ -2404,6 +2863,8 @@ local function build()
         p.BorderSizePixel = 0
         p.ScrollBarThickness = 2
         p.ScrollBarImageColor3 = ACCENT
+        p.ScrollBarImageTransparency = 0.35
+        p.ScrollingDirection = Enum.ScrollingDirection.Y
         p.CanvasSize = UDim2.new()
         p.AutomaticCanvasSize = Enum.AutomaticSize.Y
         p.Visible = false
@@ -2467,6 +2928,49 @@ local function build()
         enforce()
         status(v and "фиксация: жёсткая" or "фиксация: мягкая")
     end, 26)
+
+    section("УШКИ И ХВОСТ")
+    setFur = row("Ушки и хвост", FUR.on, function(v)
+        FUR.on = v
+        if v then
+            local c = myChar()
+            if c then pcall(applyFur, c, true) end
+            status("ушки и хвост включены")
+        else
+            clearFur()
+            status("ушки и хвост выключены")
+        end
+    end)
+    local fg = gridBox(2, 4)
+    for _, c in ipairs(FUR_COLORS) do
+        chip(fg, c.name, function()
+            FUR.color = c.color
+            FUR.inner = c.inner
+            if FUR.on then refreshFur() end
+            status("мех: " .. c.name)
+        end, c.color)
+    end
+    slider("Размер меха", 0.6, 1.8, FUR.size, function(v)
+        FUR.size = v
+        if FUR.on then refreshFur() end
+    end, 0.1, function(v) return string.format("%.1f", v) end)
+    slider("Виляние хвоста", 0.2, 2.5, FUR.sway, function(v) FUR.sway = v end, 0.1, function(v) return string.format("%.1f", v) end)
+
+    section("ЧУЛКИ")
+    setStock = row("Штаны → чулки", STOCK.on, function(v)
+        STOCK.on = v
+        local c = LP.Character or myChar()
+        if c then pcall(applyStockings, c, v) end
+        status(v and "чулки надеты" or "чулки сняты")
+    end)
+    local sg2 = gridBox(1, 4)
+    for _, c in ipairs(STOCK_COLORS) do
+        chip(sg2, c.name, function()
+            STOCK.color = c.color
+            if STOCK.on then refreshStock() end
+            status("чулки: " .. c.name)
+        end, c.color)
+    end
 
     panel = pages.aura
     section("ЦВЕТ")
@@ -2608,9 +3112,27 @@ local function build()
         if hudFrame then
             local cam = WS.CurrentCamera
             local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
-            tw(hudFrame, 0.18, { Position = UDim2.fromOffset(vp.X - 152, 70) })
+            twe(hudFrame, 0.2, { Position = UDim2.fromOffset(vp.X - 152, 70) })
         end
         status("позиция HUD сброшена")
+    end)
+    section("ЗВУК БИНДА")
+    setSoundRow = row("Звук при нажатии Z", SOUND.on, function(v)
+        SOUND.on = v
+        status(v and "звук включён" or "звук выключен")
+        if v then bindSound() end
+    end)
+    textbox("ID звука", SOUND.id, function(t)
+        SOUND.id = t
+        status(normalizeId(t) and ("звук: " .. tostring(normalizeId(t))) or "неверный id", normalizeId(t) and OKC or BAD)
+        bindSound()
+    end)
+    slider("Громкость", 0, 1, SOUND.vol, function(v) SOUND.vol = v end, 0.05, function(v)
+        return tostring(math.floor(v * 100 + 0.5)) .. "%"
+    end)
+    button("Проверить звук", function()
+        bindSound()
+        status("звук проигран")
     end)
     section("КОЛЛИЗИИ")
     setNoClip = row("Ноклип", CONFIG.noclip, function(v)
@@ -2651,6 +3173,8 @@ local function build()
         syncFps()
         if PROTECT.parts then pcall(scanHazards) end
         if AURA.on then refreshAura() end
+        if FUR.on then refreshFur() end
+        if STOCK.on then refreshStock() end
         if SKY.mode ~= "off" then pcall(applySky, SKY.mode) end
 
         for _ = 1, 6 do
@@ -2676,6 +3200,9 @@ local function build()
         print("[Sleep] частей в папке:", partsFolder and #partsFolder:GetChildren() or 0)
         print("[Sleep] fps:", tostring(FPS.boost), "частиц убито:", #killedParts, "эффектов:", #killedFx)
         print("[Sleep] FOV:", tostring(fovTarget), "небо:", SKY.mode, "HUD:", tostring(HUD.on))
+        print("[Sleep] мех:", tostring(FUR.on), "ушек:", #furEars, "сегментов хвоста:", #furTail, "анимация:", furAnim and "есть" or "нет")
+        print("[Sleep] чулки:", tostring(STOCK.on), "штаны скрыты у:", tostring(next(savedPants) ~= nil))
+        print("[Sleep] звук:", tostring(SOUND.on), "id:", SOUND.id, "громкость:", tostring(SOUND.vol))
         status("диагностика в консоли")
     end)
     button("Убрать всё", function()
@@ -2689,6 +3216,8 @@ local function build()
         accTemplate = nil
         accState = "idle"
         FPS.boost, FPS.shadowsOff, FPS.fxOff, FPS.partsOff = false, false, false, false
+        FUR.on = false
+        STOCK.on = false
         if setHeadless then setHeadless(false) end
         if setKorblox then setKorblox(false) end
         if setForce then setForce(false) end
@@ -2697,6 +3226,8 @@ local function build()
         if setAura then setAura(false) end
         if setNoClip then setNoClip(false) end
         if setHudRow then setHudRow(false) end
+        if setFur then setFur(false) end
+        if setStock then setStock(false) end
         pcall(restoreNoclip)
         pcall(clearHazards)
         syncFps()
@@ -2707,6 +3238,10 @@ local function build()
         end
         pcall(clearAura)
         pcall(clearAcc)
+        pcall(clearFur)
+        pcall(clearStockings)
+        local mine = LP.Character
+        if mine then pcall(restorePants, mine) end
         pcall(applySky, "off")
         fovTarget = 70
         pcall(applyFov)
@@ -2741,13 +3276,15 @@ local function build()
         pcall(function() CAS:UnbindAction("SleepMenu") end)
         pcall(function() CAS:UnbindAction("SleepHud") end)
         pcall(clearAura)
+        pcall(clearFur)
+        pcall(clearStockings)
         pcall(restoreNoclip)
         if partsFolder then
             for _, o in ipairs(partsFolder:GetChildren()) do pcall(function() o:Destroy() end) end
         end
     end)
 
-    print("[Sleep] v1 · Z меню · H HUD · всё выключено")
+    print("[Sleep] v2 · Z меню · H HUD · всё выключено")
 end
 
 build()
@@ -2758,6 +3295,7 @@ pcall(function()
         if state ~= Enum.UserInputState.Begin then return Enum.ContextActionResult.Pass end
         if UIS:GetFocusedTextBox() then return Enum.ContextActionResult.Pass end
         if input.KeyCode == Enum.KeyCode.Z then
+            bindSound()
             setOpen()
             return Enum.ContextActionResult.Sink
         end
@@ -2780,7 +3318,10 @@ end)
 track(UIS.InputBegan:Connect(function(input, gp)
     if gp then return end
     if UIS:GetFocusedTextBox() then return end
-    if input.KeyCode == Enum.KeyCode.Z then setOpen() end
+    if input.KeyCode == Enum.KeyCode.Z then
+        bindSound()
+        setOpen()
+    end
 end))
 
 pcall(getFolder)
