@@ -1,12 +1,16 @@
 -- ===================== SLEEPSCRIPT =====================
-if getgenv().Sleepscript then pcall(function() getgenv().Sleepscript:Destroy() end) end
-if getgenv().VeniceCos then pcall(function() getgenv().VeniceCos:Destroy() end) end
-if getgenv().SleepConns then
-    for _, c in ipairs(getgenv().SleepConns) do pcall(function() c:Disconnect() end) end
-end
-getgenv().SleepConns = {}
+local genv = (type(getgenv) == "function" and getgenv) or function() return _G end
+local ref = (type(cloneref) == "function" and cloneref) or function(s) return s end
 
-local ref = cloneref or function(s) return s end
+print("[Sleep] загрузка...")
+
+if genv().Sleepscript then pcall(function() genv().Sleepscript:Destroy() end) end
+if genv().VeniceCos then pcall(function() genv().VeniceCos:Destroy() end) end
+if genv().SleepConns then
+    for _, c in ipairs(genv().SleepConns) do pcall(function() c:Disconnect() end) end
+end
+genv().SleepConns = {}
+
 local Players  = ref(game:GetService("Players"))
 local UIS      = ref(game:GetService("UserInputService"))
 local TweenS   = ref(game:GetService("TweenService"))
@@ -15,12 +19,16 @@ local AssetS   = ref(game:GetService("AssetService"))
 local RunS     = ref(game:GetService("RunService"))
 local CAS      = ref(game:GetService("ContextActionService"))
 local Stats    = ref(game:GetService("Stats"))
-local SoundS   = ref(game:GetService("SoundService"))
+
+local SoundS = nil
+pcall(function() SoundS = ref(game:GetService("SoundService")) end)
+if not SoundS then pcall(function() SoundS = game:GetService("SoundService") end) end
+
 local WS       = ref(workspace)
 local LP       = Players.LocalPlayer
 while not LP do task.wait() end
 
-local function track(c) table.insert(getgenv().SleepConns, c) return c end
+local function track(c) table.insert(genv().SleepConns, c) return c end
 
 -- ВСЁ ВЫКЛЮЧЕНО ПО УМОЛЧАНИЮ
 local CONFIG = {
@@ -89,8 +97,14 @@ local function playBindSound()
     s.Name = "SleepBindSound"
     s.SoundId = src
     s.Volume = SOUND.vol
-    s.Parent = SoundS
-    pcall(function() SoundS:PlayLocalSound(s) end)
+    pcall(function() s.Parent = SoundS or game:GetService("SoundService") end)
+    pcall(function()
+        if SoundS and SoundS.PlayLocalSound then
+            SoundS:PlayLocalSound(s)
+        else
+            s:Play()
+        end
+    end)
     task.delay(4, function() pcall(function() s:Destroy() end) end)
 end
 
@@ -657,6 +671,9 @@ local furEars = {}
 local furTail = {}
 local furAnim = nil
 
+local EAR_MESH = Enum.MeshType.Pyramid or Enum.MeshType.Wedge
+local TAIL_MESH = Enum.MeshType.Sphere
+
 local FUR_COLORS = {
     { name = "Снег",  color = Color3.fromRGB(246, 236, 255), inner = Color3.fromRGB(255, 170, 208) },
     { name = "Уголь", color = Color3.fromRGB(46, 44, 56),    inner = Color3.fromRGB(226, 130, 170) },
@@ -694,14 +711,14 @@ local function furPart(name, size, color, meshType)
 end
 
 local function buildEar(head, side, sign)
-    local ear = furPart("SleepEar" .. side, Vector3.new(0.40, 0.58, 0.16) * FUR.size, FUR.color, Enum.MeshType.Pyramid)
+    local ear = furPart("SleepEar" .. side, Vector3.new(0.40, 0.58, 0.16) * FUR.size, FUR.color, EAR_MESH)
     ear:SetAttribute(EAR_ATTR, true)
     ear.CFrame = head.CFrame
         * CFrame.new(sign * 0.30 * head.Size.X, head.Size.Y * 0.5 + 0.05, -0.02)
         * CFrame.Angles(math.rad(-8), 0, math.rad(sign * -22))
     ear.Parent = getFolder()
 
-    local inner = furPart("SleepEarInner" .. side, ear.Size * Vector3.new(0.52, 0.62, 0.55), FUR.inner, Enum.MeshType.Pyramid)
+    local inner = furPart("SleepEarInner" .. side, ear.Size * Vector3.new(0.52, 0.62, 0.55), FUR.inner, EAR_MESH)
     inner:SetAttribute(EAR_ATTR, true)
     inner.CastShadow = false
     inner.CFrame = ear.CFrame * CFrame.new(0, -0.02, -0.075)
@@ -720,7 +737,7 @@ local function buildTail(n)
     for i = 1, n do
         local t = i / n
         local s = (0.26 - t * 0.13) * FUR.size
-        local p = furPart("SleepTail" .. i, Vector3.new(s, s, s), FUR.color, Enum.MeshType.Sphere)
+        local p = furPart("SleepTail" .. i, Vector3.new(s, s, s), FUR.color, TAIL_MESH)
         p.Anchored = true
         p:SetAttribute(TAIL_ATTR, true)
         p.Parent = getFolder()
@@ -773,6 +790,7 @@ end
 local STOCK = { on = false, color = Color3.fromRGB(38, 34, 46), lace = Color3.fromRGB(248, 242, 255) }
 local STOCK_ATTR = "SleepStocking"
 local savedPants = setmetatable({}, { __mode = "k" })
+local MAT_CLOTH = Enum.Material.Fabric or Enum.Material.SmoothPlastic
 
 local STOCK_COLORS = {
     { name = "Уголь", color = Color3.fromRGB(38, 34, 46) },
@@ -845,7 +863,7 @@ local function stockPart(w, len, cf, color, name)
     p.CanQuery = false
     p.CanTouch = false
     p.CastShadow = false
-    p.Material = Enum.Material.Fabric
+    p.Material = MAT_CLOTH
     p.Color = color
     p.TopSurface = Enum.SurfaceType.Smooth
     p.BottomSurface = Enum.SurfaceType.Smooth
@@ -2164,7 +2182,6 @@ local function ripple(parent)
     local r = Instance.new("Frame")
     r.Size = UDim2.fromOffset(6, 6)
     r.Position = UDim2.new(0.5, -3, 0.5, -3)
-    r.AnchorPoint = Vector2.new(0, 0)
     r.BackgroundColor3 = ACCENT
     r.BackgroundTransparency = 0.6
     r.BorderSizePixel = 0
@@ -2607,7 +2624,7 @@ local function buildHud()
     sg.Color = ColorSequence.new(ACCENT, ACCENT2)
     sg.Parent = st
 
-    local saved = getgenv().SleepHudPos
+    local saved = genv().SleepHudPos
     if saved then
         hudFrame.Position = UDim2.fromOffset(saved.X, saved.Y)
     else
@@ -2686,7 +2703,7 @@ local function buildHud()
         if i.UserInputType ~= Enum.UserInputType.MouseButton1 and i.UserInputType ~= Enum.UserInputType.Touch then return end
         if hudDrag then
             hudDrag = false
-            getgenv().SleepHudPos = Vector2.new(hudFrame.Position.X.Offset, hudFrame.Position.Y.Offset)
+            genv().SleepHudPos = Vector2.new(hudFrame.Position.X.Offset, hudFrame.Position.Y.Offset)
         end
     end))
 end
@@ -2732,7 +2749,7 @@ local function build()
     gui.IgnoreGuiInset = true
     gui.DisplayOrder = 1000000
     gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-    getgenv().Sleepscript = gui
+    genv().Sleepscript = gui
     if not stealthGui(gui) then gui.Parent = LP:WaitForChild("PlayerGui") end
 
     local shell = Instance.new("Frame")
@@ -3108,7 +3125,7 @@ local function build()
         status(v and "HUD включён" or "HUD выключен")
     end)
     button("Сбросить позицию HUD", function()
-        getgenv().SleepHudPos = nil
+        genv().SleepHudPos = nil
         if hudFrame then
             local cam = WS.CurrentCamera
             local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
@@ -3124,7 +3141,8 @@ local function build()
     end)
     textbox("ID звука", SOUND.id, function(t)
         SOUND.id = t
-        status(normalizeId(t) and ("звук: " .. tostring(normalizeId(t))) or "неверный id", normalizeId(t) and OKC or BAD)
+        local nid = normalizeId(t)
+        status(nid and ("звук: " .. tostring(nid)) or "неверный id", nid and OKC or BAD)
         bindSound()
     end)
     slider("Громкость", 0, 1, SOUND.vol, function(v) SOUND.vol = v end, 0.05, function(v)
@@ -3201,7 +3219,7 @@ local function build()
         print("[Sleep] fps:", tostring(FPS.boost), "частиц убито:", #killedParts, "эффектов:", #killedFx)
         print("[Sleep] FOV:", tostring(fovTarget), "небо:", SKY.mode, "HUD:", tostring(HUD.on))
         print("[Sleep] мех:", tostring(FUR.on), "ушек:", #furEars, "сегментов хвоста:", #furTail, "анимация:", furAnim and "есть" or "нет")
-        print("[Sleep] чулки:", tostring(STOCK.on), "штаны скрыты у:", tostring(next(savedPants) ~= nil))
+        print("[Sleep] чулки:", tostring(STOCK.on), "штаны скрыты:", tostring(next(savedPants) ~= nil))
         print("[Sleep] звук:", tostring(SOUND.on), "id:", SOUND.id, "громкость:", tostring(SOUND.vol))
         status("диагностика в консоли")
     end)
@@ -3284,10 +3302,18 @@ local function build()
         end
     end)
 
-    print("[Sleep] v2 · Z меню · H HUD · всё выключено")
+    print("[Sleep] v3 · Z меню · H HUD · всё выключено")
 end
 
-build()
+local okBuild, buildErr = pcall(build)
+if not okBuild then
+    print("[Sleep] ошибка сборки меню:", tostring(buildErr))
+    task.spawn(function()
+        task.wait(0.4)
+        pcall(build)
+    end)
+end
+
 task.spawn(hudLoop)
 
 pcall(function()
@@ -3328,3 +3354,5 @@ pcall(getFolder)
 
 task.wait(1.2)
 enforce()
+
+print("[Sleep] готово")
