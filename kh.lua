@@ -2,7 +2,7 @@
 local genv = (type(getgenv) == "function" and getgenv) or function() return _G end
 local ref = (type(cloneref) == "function" and cloneref) or function(s) return s end
 
-print("[Sleep] загрузка...")
+print("[Sleep] загрузка...") --вввв
 
 if genv().Sleepscript then pcall(function() genv().Sleepscript:Destroy() end) end
 if genv().VeniceCos then pcall(function() genv().VeniceCos:Destroy() end) end
