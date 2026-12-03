@@ -1,8 +1,10 @@
--- ===================== SLEEPSCRIPT =====================
+-- Sleepscript
+print("[Sleep] старт")
+
+local okTop, errTop = xpcall(function()
+
 local genv = (type(getgenv) == "function" and getgenv) or function() return _G end
 local ref = (type(cloneref) == "function" and cloneref) or function(s) return s end
-
-print("[Sleep] загрузка...") --вввв
 
 if genv().Sleepscript then pcall(function() genv().Sleepscript:Destroy() end) end
 if genv().VeniceCos then pcall(function() genv().VeniceCos:Destroy() end) end
@@ -758,12 +760,13 @@ local function tailAnim()
             * CFrame.Angles(math.rad(-18), 0, 0)
         for i = 1, #furTail do
             local seg = furTail[i]
-            if not seg or not seg.Parent then continue end
-            local swayY = math.sin(t * 2.2 * FUR.sway + i * 0.55) * math.rad(7) * FUR.sway
-            local swayX = math.sin(t * 1.7 * FUR.sway + i * 0.4) * math.rad(3)
-            acc = acc * CFrame.Angles(math.rad(-7) + swayX, swayY, 0)
-            acc = acc * CFrame.new(0, 0, seg.Size.Z * 0.5)
-            seg.CFrame = base * acc
+            if seg and seg.Parent then
+                local swayY = math.sin(t * 2.2 * FUR.sway + i * 0.55) * math.rad(7) * FUR.sway
+                local swayX = math.sin(t * 1.7 * FUR.sway + i * 0.4) * math.rad(3)
+                acc = acc * CFrame.Angles(math.rad(-7) + swayX, swayY, 0)
+                acc = acc * CFrame.new(0, 0, seg.Size.Z * 0.5)
+                seg.CFrame = base * acc
+            end
         end
     end))
 end
@@ -939,22 +942,6 @@ local function refreshStock()
         local c = LP.Character or myChar()
         if c then pcall(applyStockings, c, true) end
     end
-end
-
--- ============================== ввод ==============================
-
-local function inputDir()
-    local cam = WS.CurrentCamera
-    if not cam then return Vector3.zero end
-    local cf = cam.CFrame
-    local v = Vector3.zero
-    if UIS:IsKeyDown(Enum.KeyCode.W) then v = v + cf.LookVector end
-    if UIS:IsKeyDown(Enum.KeyCode.S) then v = v - cf.LookVector end
-    if UIS:IsKeyDown(Enum.KeyCode.A) then v = v - cf.RightVector end
-    if UIS:IsKeyDown(Enum.KeyCode.D) then v = v + cf.RightVector end
-    v = Vector3.new(v.X, 0, v.Z)
-    if v.Magnitude > 0.01 then return v.Unit end
-    return Vector3.zero
 end
 
 -- ============================== ноклип ==============================
@@ -2649,7 +2636,7 @@ local function buildHud()
     grip.Font = Enum.Font.GothamBold
     grip.TextSize = 9
     grip.TextColor3 = SUB
-    grip.Text = "⋮⋮"
+    grip.Text = "::"
     grip.Parent = hudFrame
 
     local function line(y, label)
@@ -2819,7 +2806,7 @@ local function build()
     sub.TextSize = 9
     sub.TextColor3 = SUB
     sub.TextXAlignment = Enum.TextXAlignment.Left
-    sub.Text = "cosmetics · qol"
+    sub.Text = "cosmetics / qol"
     sub.Parent = head
 
     local close = Instance.new("TextButton")
@@ -2831,7 +2818,7 @@ local function build()
     close.Font = Enum.Font.GothamBold
     close.TextSize = 13
     close.TextColor3 = SUB
-    close.Text = "×"
+    close.Text = "x"
     close.Parent = head
     Instance.new("UICorner", close).CornerRadius = UDim.new(0, 6)
     close.MouseButton1Click:Connect(function() setOpen(false) end)
@@ -2917,7 +2904,7 @@ local function build()
     hint.TextSize = 9
     hint.TextColor3 = SUB
     hint.TextXAlignment = Enum.TextXAlignment.Right
-    hint.Text = "Z · меню"
+    hint.Text = "Z - меню"
     hint.Parent = foot
 
     panel = pages.look
@@ -2974,7 +2961,7 @@ local function build()
     slider("Виляние хвоста", 0.2, 2.5, FUR.sway, function(v) FUR.sway = v end, 0.1, function(v) return string.format("%.1f", v) end)
 
     section("ЧУЛКИ")
-    setStock = row("Штаны → чулки", STOCK.on, function(v)
+    setStock = row("Штаны -> чулки", STOCK.on, function(v)
         STOCK.on = v
         local c = LP.Character or myChar()
         if c then pcall(applyStockings, c, v) end
@@ -3055,14 +3042,14 @@ local function build()
     setInf = row("Бесконечный прыжок", CONFIG.infJump, function(v)
         CONFIG.infJump = v
         airJumps = 0
-        status(v and "прыжок: ∞" or "прыжок: обычный")
+        status(v and "прыжок: бесконечный" or "прыжок: обычный")
     end)
     slider("Прыжков в воздухе", -1, 10, CONFIG.jumpLimit, function(v)
         CONFIG.jumpLimit = v
         airJumps = 0
     end, 1, function(v)
-        if v < 0 then return "∞" end
-        if v == 0 then return "бхоп" end
+        if v < 0 then return "inf" end
+        if v == 0 then return "bhop" end
         return tostring(v)
     end)
 
@@ -3302,16 +3289,12 @@ local function build()
         end
     end)
 
-    print("[Sleep] v3 · Z меню · H HUD · всё выключено")
+    print("[Sleep] меню собрано")
 end
 
 local okBuild, buildErr = pcall(build)
 if not okBuild then
-    print("[Sleep] ошибка сборки меню:", tostring(buildErr))
-    task.spawn(function()
-        task.wait(0.4)
-        pcall(build)
-    end)
+    print("[Sleep] ОШИБКА СБОРКИ:", tostring(buildErr))
 end
 
 task.spawn(hudLoop)
@@ -3356,3 +3339,16 @@ task.wait(1.2)
 enforce()
 
 print("[Sleep] готово")
+
+end, function(e)
+    local tb = ""
+    if debug and debug.traceback then
+        pcall(function() tb = "\n" .. tostring(debug.traceback("", 2)) end)
+    end
+    return tostring(e) .. tb
+end)
+
+if not okTop then
+    print("[Sleep] ОШИБКА:", errTop)
+    pcall(function() warn("[Sleep] " .. tostring(errTop)) end)
+end
