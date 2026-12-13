@@ -1,5 +1,5 @@
 -- Sleepscript
--- правки: видимый вывод ошибок, фикс forward-reference mountAcc, фикс setOpen, ожидание LP с таймаутом
+
 print("[Sleep] старт")
 
 local function showFatal(msg)
@@ -213,6 +213,29 @@ local function stealthGui(g)
     if prot then pcall(prot, g) end
     if h then if pcall(function() g.Parent = h end) then return true end end
     return pcall(function() g.Parent = game:GetService("CoreGui") end)
+end
+
+-- единая жёсткая сварка: Part0 держит Part1 со смещением offset
+local function weldTo(part0, part1, offset, name)
+    if not part0 or not part1 then return nil end
+    local w = part1:FindFirstChild(name)
+    if w then pcall(function() w:Destroy() end) end
+    local nw = Instance.new("Weld")
+    nw.Name = name
+    nw.Part0 = part0
+    nw.Part1 = part1
+    nw.C0 = offset
+    nw.C1 = CFrame.new()
+    nw.Parent = part1
+    return nw
+end
+
+local function torsoOf(char)
+    if not char then return nil end
+    return char:FindFirstChild("UpperTorso")
+        or char:FindFirstChild("Torso")
+        or char:FindFirstChild("LowerTorso")
+        or char:FindFirstChild("HumanoidRootPart")
 end
 
 -- ============================== звук бинда ==============================
@@ -543,7 +566,7 @@ local function stripJoints(inst)
 end
 
 local function prepPart(p)
-    p.Anchored = true
+    p.Anchored = false
     p.CanCollide = false
     p.CanQuery = false
     p.CanTouch = false
@@ -577,7 +600,7 @@ local function accOffsetFor(head, handle, att)
         if att then return base * att.CFrame:Inverse() end
         return base * CFrame.new(0, handle.Size.Y / 2, 0)
     end
-    local top = CFrame.new(0, head.Size.Y / 2, 0) * lift
+    local top = CFrame.new(0, head.Size.Y / 2 - 0.05, 0) * lift
     if att then return top * att.CFrame:Inverse() end
     return top * CFrame.new(0, handle.Size.Y / 2, 0)
 end
@@ -600,6 +623,7 @@ local function rebindAcc()
     S.accHead = head
     S.accOffsetCF = accOffsetFor(head, handle, S.accAtt)
     handle.CFrame = head.CFrame * S.accOffsetCF
+    weldTo(head, handle, S.accOffsetCF, "SleepAccWeld")
     placeAccSubs()
 end
 
@@ -613,7 +637,14 @@ local function syncAccPose()
         rebindAcc()
         return
     end
-    handle.CFrame = head.CFrame * S.accOffsetCF
+    local w = handle:FindFirstChild("SleepAccWeld")
+    if not w or w.Part0 ~= head or w.Part1 ~= handle then
+        weldTo(head, handle, S.accOffsetCF, "SleepAccWeld")
+    end
+    local want = head.CFrame * S.accOffsetCF
+    if (handle.CFrame.Position - want.Position).Magnitude > 0.01 then
+        handle.CFrame = want
+    end
     placeAccSubs()
 end
 
@@ -663,6 +694,14 @@ function mountAcc()
 
     stripJoints(node)
 
+    for i = 1, #S.accSubs do
+        local w = Instance.new("WeldConstraint")
+        w.Name = "SleepAccJoint"
+        w.Part0 = handle
+        w.Part1 = S.accSubs[i]
+        w.Parent = S.accSubs[i]
+    end
+
     if #S.accSubs == 0 and handle:GetAttribute("SleepAccT") >= 0.99 then
         handle:SetAttribute("SleepAccT", 0)
     end
@@ -677,6 +716,7 @@ function mountAcc()
 
     node.Parent = char
     S.accNode = node
+    weldTo(head, handle, S.accOffsetCF, "SleepAccWeld")
 
     pcall(accAlphaApply, node)
     S.accLast = "надет"
@@ -791,8 +831,8 @@ local function findKorbloxPart(char, side)
     local want = partNameFor(side)
     for _, p in ipairs(S.partsFolder:GetChildren()) do
         if p:IsA("BasePart") and p.Name == want and p:GetAttribute("SleepLeg") then
-            local upper = findLegPartsSide(char, side)
-            if upper then return p end
+            local w = p:FindFirstChild("SleepKorbloxWeld")
+            if w and w.Part0 and w.Part0:IsDescendantOf(char) then return p end
         end
     end
 end
@@ -825,23 +865,27 @@ local function clearKorbloxSide(char, side)
     end
 end
 
--- Меш-деталь: размер задаёт сама деталь, меш растягивается на всю ногу
+-- Нога: деталь по размеру ноги, чуть поднята вверх и жёстко приварена к туловищу
 local function buildKorbloxLeg(char, side, upper, lower, foot)
-    local top = upper.CFrame * CFrame.new(0, upper.Size.Y / 2 + 0.06, 0)
+    local torso = torsoOf(char)
+    if not torso then return end
+
+    local lift = 0.3
+    local top = upper.CFrame * CFrame.new(0, upper.Size.Y / 2 + lift, 0)
     local bottom
     if foot and foot:IsA("BasePart") then
-        bottom = foot.CFrame * CFrame.new(0, -foot.Size.Y / 2 - 0.06, 0)
+        bottom = foot.CFrame * CFrame.new(0, -foot.Size.Y / 2, 0)
     elseif lower and lower:IsA("BasePart") then
-        bottom = lower.CFrame * CFrame.new(0, -lower.Size.Y / 2 - 0.06, 0)
+        bottom = lower.CFrame * CFrame.new(0, -lower.Size.Y / 2, 0)
     else
-        bottom = upper.CFrame * CFrame.new(0, -upper.Size.Y / 2 - 0.06, 0)
+        bottom = upper.CFrame * CFrame.new(0, -upper.Size.Y / 2, 0)
     end
     local a, b = top.Position, bottom.Position
     local delta = a - b
     local len = math.clamp(delta.Magnitude, 0.4, 40)
     local up = delta.Magnitude > 1e-3 and delta.Unit or Vector3.new(0, 1, 0)
     local mid = (a + b) / 2
-    local w = math.clamp(math.max(upper.Size.X, upper.Size.Z) * 1.1, 0.2, 8)
+    local w = math.clamp(math.max(upper.Size.X, upper.Size.Z) * 1.05, 0.2, 8)
 
     -- левая нога: настоящий меш из ассета, иначе тот же меш с разворотом на 180
     local mesh, tex, flip
@@ -866,19 +910,16 @@ local function buildKorbloxLeg(char, side, upper, lower, foot)
     if flip then dir = -dir end
     part.CFrame = CFrame.lookAt(mid, mid + dir, up)
 
-    part.Anchored = true
-    part.CanCollide = false
-    part.CanQuery = false
-    part.CanTouch = false
-    part.CastShadow = true
+    prepPart(part)
     part.Transparency = 0
-    pcall(function() part.Massless = true end)
     part.TopSurface = Enum.SurfaceType.Smooth
     part.BottomSurface = Enum.SurfaceType.Smooth
     part:SetAttribute("SleepLeg", true)
     part:SetAttribute("SleepSide", side)
-    part:SetAttribute("SleepRel", upper.CFrame:Inverse() * part.CFrame)
+    part:SetAttribute("SleepRel", torso.CFrame:Inverse() * part.CFrame)
     part.Parent = getFolder()
+
+    weldTo(torso, part, part:GetAttribute("SleepRel"), "SleepKorbloxWeld")
 
     setHidden(upper, true)
     setHidden(lower, true)
@@ -947,6 +988,7 @@ local function applyKorblox(char, on)
     end
 end
 
+-- держим сварку к торсу живой и поправляем позицию, если её сорвало
 local function syncLegs()
     if not S.partsFolder or not S.partsFolder.Parent then return end
     local kids = S.partsFolder:GetChildren()
@@ -954,13 +996,20 @@ local function syncLegs()
     local char = LP.Character
     if not char then char = myChar() end
     if not char then return end
+    local torso = torsoOf(char)
+    if not torso then return end
     for i = 1, #kids do
         local p = kids[i]
-        local side = p:GetAttribute("SleepSide")
         local rel = p:GetAttribute("SleepRel")
-        if side and rel then
-            local upper = findLegPartsSide(char, side)
-            if upper then pcall(function() p.CFrame = upper.CFrame * rel end) end
+        if rel and p:GetAttribute("SleepLeg") then
+            local w = p:FindFirstChild("SleepKorbloxWeld")
+            if not w or w.Part0 ~= torso or w.Part1 ~= p then
+                weldTo(torso, p, rel, "SleepKorbloxWeld")
+            end
+            local want = torso.CFrame * rel
+            if (p.CFrame.Position - want.Position).Magnitude > 0.01 then
+                pcall(function() p.CFrame = want end)
+            end
         end
     end
 end
@@ -970,10 +1019,10 @@ local function cleanupParts(list)
     for _, p in ipairs(S.partsFolder:GetChildren()) do
         if not p:GetAttribute(S.tailAttr) then
             local alive = false
-            local side = p:GetAttribute("SleepSide")
-            if side then
+            local w = p:FindFirstChild("SleepKorbloxWeld")
+            if w and w.Part0 then
                 for i = 1, #list do
-                    if findLegPartsSide(list[i], side) then alive = true break end
+                    if w.Part0:IsDescendantOf(list[i]) then alive = true break end
                 end
             end
             if not alive then
@@ -1945,7 +1994,7 @@ track(WS.DescendantAdded:Connect(function(d)
     if S.partsOff and isEmitter(d) and not isOurFx(d) then pcall(killEmitter, d) end
 end))
 
-track(Lighting.ChildAdded:Connect(function(d)
+track(Lighting.ChildAdded:Connect(function(d))
     if not S.boost then return end
     if S.fxOff and d:IsA("PostEffect") and not isOurFx(d) then pcall(killFx, d) end
 end))
@@ -3160,7 +3209,14 @@ local function build()
         print("[Sleep] левый меш:", LEG_RES.mesh or "фолбэк-зеркало", "| текстура:", LEG_RES.tex or "нет")
         print("[Sleep] аура:", tostring(S.auraOn), "стиль:", S.auraStyle, "цель:", S.auraChar and "есть" or "нет")
         print("[Sleep] аксессуар:", S.accCurrent, "| состояние:", S.accState, "| статус:", S.accLast, "| прозрачность:", S.accAlpha)
-        print("[Sleep] аксессуар закреплён:", tostring(S.accHandle ~= nil and S.accHandle.Anchored), "| частей:", #S.accSubs)
+        print("[Sleep] аксессуар сварка:", tostring(S.accHandle ~= nil and S.accHandle:FindFirstChild("SleepAccWeld") ~= nil), "| частей:", #S.accSubs)
+        print("[Sleep] нога сварка:", tostring((function()
+            if not S.partsFolder then return false end
+            for _, p in ipairs(S.partsFolder:GetChildren()) do
+                if p:FindFirstChild("SleepKorbloxWeld") then return true end
+            end
+            return false
+        end)()))
         print("[Sleep] защита:", tostring(S.protectParts), "здоровье:", tostring(S.godHealth))
         print("[Sleep] ноклип:", tostring(CONFIG.noclip), "частей:", #S.noclipSaved)
         print("[Sleep] частей в папке:", S.partsFolder and #S.partsFolder:GetChildren() or 0)
