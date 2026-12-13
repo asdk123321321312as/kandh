@@ -1,7 +1,7 @@
 -- Sleepscript
 print("[Sleep] старт")
 
-local okTop, errTop = xpcall(function()
+local okTop, errTop = xpcall(function() -- пизда
 
 local genv = (type(getgenv) == "function" and getgenv) or function() return _G end
 local ref = (type(cloneref) == "function" and cloneref) or function(s) return s end
@@ -50,15 +50,11 @@ local CONFIG = { korblox = false, headless = false, force = false, infJump = fal
 local S = {
     accCurrent = 0, accOffsetY = 0, accAttr = "SleepHatPart", accLast = "не запускалось",
     accTemplate = nil, accState = "idle", accMountAt = 0, accFailAt = 0, accCache = {},
+    accAlpha = 0, accGen = 0,
     meshCache = nil, weldMode = false,
     hidingNow = false, origT = "SleepOrigT", partsFolder = nil,
 
-    furOn = false, furTint = Color3.fromRGB(246, 236, 255), furInner = Color3.fromRGB(255, 170, 208),
-    furSize = 1, furSway = 1, earAttr = "SleepEarPart", tailAttr = "SleepTail",
-    furChar = nil, furEars = {}, furTail = {}, furAnim = nil,
-
-    stockOn = false, stockTint = Color3.fromRGB(38, 34, 46), stockLace = Color3.fromRGB(248, 242, 255),
-    stockAttr = "SleepStocking", savedPants = {},
+    tailAttr = "SleepTail",
 
     noclipSaved = {}, noclipLock = false, touchAttr = "SleepOrigTouch",
 
@@ -73,6 +69,8 @@ local S = {
     boost = false, shadowsOff = false, fxOff = false, partsOff = false, cap = 240,
     orig = {}, killedFx = {}, killedParts = {},
 
+    grayOn = false, grayFx = nil, graySaved = nil,
+
     protectParts = false, godHealth = false, healthGuard = false,
 
     hudOn = false, hudFrame = nil, hudFps = nil, hudPing = nil, hudPos = nil,
@@ -81,7 +79,7 @@ local S = {
     statusLabel = nil, statusToken = 0,
 
     setHeadless = nil, setKorblox = nil, setForce = nil, setBoost = nil, setInf = nil,
-    setAura = nil, setNoClip = nil, setHudRow = nil, setFur = nil, setStock = nil, setSoundRow = nil,
+    setAura = nil, setNoClip = nil, setHudRow = nil, setSoundRow = nil,
 
     scanCache = {}, scanAt = 0, tmpList = {}, tmpSeen = {},
 
@@ -100,40 +98,22 @@ S.cmTries  = setmetatable({}, { __mode = "k" })
 S.savedCharMesh = setmetatable({}, { __mode = "k" })
 S.hooked = setmetatable({}, { __mode = "k" })
 S.watched = setmetatable({}, { __mode = "k" })
-S.savedPants = setmetatable({}, { __mode = "k" })
-S.earMesh = Enum.MeshType.Pyramid or Enum.MeshType.Wedge
-S.tailMesh = Enum.MeshType.Sphere
-S.matCloth = Enum.Material.Fabric or Enum.Material.SmoothPlastic
 
 local ACCS = {
-    { id = 132809431,  name = "Doomsekkar" },
-    { id = 74891470,   name = "Frozen Horns" },
-    { id = 215718515,  name = "Fiery Horns" },
-    { id = 1744060292, name = "Poisoned Horns" },
+    { id = 132809431,       name = "Doomsekkar" },
+    { id = 74891470,        name = "Frozen Horns" },
+    { id = 215718515,       name = "Fiery Horns" },
+    { id = 1744060292,      name = "Poisoned Horns" },
+    { id = 10159600649,     name = "8-bit Pixel Crown" },
+    { id = 439945661,       name = "Silver King" },
+    { id = 1223107595,      name = "Santa Tentacles" },
+    { id = 102887469225690, name = "Blue Inferno Skull" },
 }
 
 local HAZ = {
     "kill", "damage", "dmg", "hurt", "lava", "spike", "saw", "trap", "hazard",
     "death", "die", "void", "poison", "acid", "burn", "crush", "squash",
     "checkpoint", "check_point", "respawn", "reset", "teleport", "killbrick",
-}
-
-local FUR_COLORS = {
-    { name = "Снег",  color = Color3.fromRGB(246, 236, 255), inner = Color3.fromRGB(255, 170, 208) },
-    { name = "Уголь", color = Color3.fromRGB(46, 44, 56),    inner = Color3.fromRGB(226, 130, 170) },
-    { name = "Крем",  color = Color3.fromRGB(255, 214, 170), inner = Color3.fromRGB(255, 150, 140) },
-    { name = "Роза",  color = Color3.fromRGB(255, 176, 214), inner = Color3.fromRGB(255, 120, 175) },
-    { name = "Лаван", color = Color3.fromRGB(198, 172, 255), inner = Color3.fromRGB(160, 120, 255) },
-    { name = "Мята",  color = Color3.fromRGB(168, 250, 214), inner = Color3.fromRGB(90, 220, 180) },
-    { name = "Небо",  color = Color3.fromRGB(168, 210, 255), inner = Color3.fromRGB(100, 160, 255) },
-    { name = "Золот", color = Color3.fromRGB(255, 226, 140), inner = Color3.fromRGB(255, 190, 80) },
-}
-
-local STOCK_COLORS = {
-    { name = "Уголь", color = Color3.fromRGB(38, 34, 46) },
-    { name = "Чёрн",  color = Color3.fromRGB(18, 18, 22) },
-    { name = "Белый", color = Color3.fromRGB(248, 244, 255) },
-    { name = "Роза",  color = Color3.fromRGB(255, 168, 205) },
 }
 
 local AURA_COLORS = {
@@ -432,32 +412,33 @@ local function loadAcc(id)
 end
 
 local function loadAccAsync(id)
-    if S.accState == "loading" then return end
+    S.accGen = (S.accGen or 0) + 1
+    local gen = S.accGen
     S.accState = "loading"
     S.accLast = "загрузка ассета"
     task.spawn(function()
         local why = "?"
-        for attempt = 1, 3 do
+        for attempt = 1, 4 do
+            if S.accGen ~= gen or S.accCurrent ~= id then return end
             local ok, res = pcall(function()
                 local h, e = loadAcc(id)
                 if not h then error(e or "нет частей") end
                 return h
             end)
-            if S.accCurrent ~= id then
-                S.accState = "idle"
-                return
-            end
+            if S.accGen ~= gen or S.accCurrent ~= id then return end
             if ok then
                 S.accTemplate = res
                 S.accState = "ready"
                 S.accLast = "ассет готов"
                 S.accMountAt = 0
+                pcall(mountAcc)
                 return
             end
             why = tostring(res)
             S.accLast = "ошибка: " .. why
-            task.wait(0.5 * attempt)
+            task.wait(0.35 * attempt)
         end
+        if S.accGen ~= gen then return end
         S.accState = "failed"
         S.accFailAt = os.clock()
     end)
@@ -471,8 +452,53 @@ local function handleFrom(template)
     return template:FindFirstChildWhichIsA("BasePart", true)
 end
 
+local function accPartsOf(inst)
+    local out = {}
+    if inst:IsA("BasePart") then table.insert(out, inst) end
+    for _, d in ipairs(inst:GetDescendants()) do
+        if d:IsA("BasePart") or d:IsA("Decal") or d:IsA("Texture") then table.insert(out, d) end
+    end
+    return out
+end
+
+local function accAlphaApply(inst)
+    local a = S.accAlpha or 0
+    for _, p in ipairs(accPartsOf(inst)) do
+        local orig = p:GetAttribute("SleepAccT")
+        if orig == nil then
+            orig = p.Transparency
+            pcall(function() p:SetAttribute("SleepAccT", orig) end)
+        end
+        pcall(function() p.Transparency = math.max(orig, a) end)
+    end
+end
+
+local function applyAccAlpha()
+    for _, node in ipairs(accParts()) do pcall(accAlphaApply, node) end
+end
+
+local function stripJoints(inst)
+    for _, d in ipairs(inst:GetDescendants()) do
+        if d:IsA("JointInstance") or d:IsA("WeldConstraint") then pcall(function() d:Destroy() end) end
+    end
+end
+
+local function prepPart(p)
+    p.Anchored = false
+    p.CanCollide = false
+    p.CanQuery = false
+    p.CanTouch = false
+    p.CastShadow = true
+    pcall(function() p.Massless = true end)
+    pcall(function() p.LocalTransparencyModifier = 0 end)
+end
+
 local function mountAcc()
-    if S.accState ~= "ready" or not S.accTemplate then return end
+    if S.accState ~= "ready" then return end
+    if not S.accTemplate then
+        S.accState = "idle"
+        return
+    end
     if hasAcc() then return end
     local char = LP.Character or myChar()
     local head = char and char:FindFirstChild("Head")
@@ -480,22 +506,44 @@ local function mountAcc()
         S.accLast = "нет головы"
         return
     end
-    local src = handleFrom(S.accTemplate)
+    local tpl = S.accTemplate
+    local src = handleFrom(tpl)
     if not src then S.accState = "failed" S.accFailAt = os.clock() return end
 
+    local node = Instance.new("Model")
+    node.Name = "SleepHat"
+    node:SetAttribute(S.accAttr, true)
+
     local handle = src:Clone()
-    handle.Name = "SleepHatHandle"
+    handle.Name = "Handle"
     handle:SetAttribute(S.accAttr, true)
-    handle.Anchored = false
-    handle.CanCollide = false
-    handle.CanQuery = false
-    handle.CanTouch = false
-    handle.CastShadow = true
+    prepPart(handle)
     handle.Transparency = 0
-    pcall(function() handle.Massless = true end)
-    handle.LocalTransparencyModifier = 0
-    local biggest = math.max(handle.Size.X, handle.Size.Y, handle.Size.Z)
-    if biggest < 0.25 then handle.Size = handle.Size * (0.6 / math.max(biggest, 0.01)) end
+    handle.Parent = node
+
+    local parts = { handle }
+    for _, d in ipairs(tpl:GetDescendants()) do
+        if d:IsA("BasePart") and d ~= src then
+            local c = d:Clone()
+            c:SetAttribute(S.accAttr, true)
+            prepPart(c)
+            c.Parent = node
+            table.insert(parts, c)
+        end
+    end
+
+    stripJoints(node)
+    for i = 2, #parts do
+        local w = Instance.new("WeldConstraint")
+        w.Part0 = handle
+        w.Part1 = parts[i]
+        w.Parent = parts[i]
+    end
+
+    if #parts == 1 then
+        local biggest = math.max(handle.Size.X, handle.Size.Y, handle.Size.Z)
+        if biggest < 0.25 then handle.Size = handle.Size * (0.6 / math.max(biggest, 0.01)) end
+    end
 
     local att = handle:FindFirstChildWhichIsA("Attachment")
     if att then
@@ -504,15 +552,19 @@ local function mountAcc()
         local lift = head.Size.Y / 2 + handle.Size.Y / 2 * 0.5 + S.accOffsetY
         handle.CFrame = head.CFrame * CFrame.new(0, lift, 0)
     end
-    handle.Parent = getFolder()
+
+    node.Parent = getFolder()
     local w = Instance.new("WeldConstraint")
     w.Part0 = handle
     w.Part1 = head
     w.Parent = handle
+
+    pcall(accAlphaApply, node)
     S.accLast = "надет"
 end
 
 local function setAcc(id)
+    S.accGen = (S.accGen or 0) + 1
     S.accCurrent = id
     pcall(clearAcc)
     S.accTemplate = nil
@@ -540,56 +592,89 @@ end
 
 -- ============================== коробокс ==============================
 
-local function findLegParts(char)
-    local upper = char:FindFirstChild("RightUpperLeg") or char:FindFirstChild("Right Leg") or char:FindFirstChild("RightLeg")
+local LEG_SIDES = { "Right", "Left" }
+
+local function bodyPartFor(side)
+    if side == "Left" then return Enum.BodyPart.LeftLeg end
+    return Enum.BodyPart.RightLeg
+end
+
+local function meshNameFor(side)
+    if side == "Left" then return "SleepKorbloxL" end
+    return "SleepKorbloxR"
+end
+
+local function partNameFor(side)
+    if side == "Left" then return "SleepKorbloxLegL" end
+    return "SleepKorbloxLegR"
+end
+
+local function findLegPartsSide(char, side)
+    local upper = char:FindFirstChild(side .. "UpperLeg") or char:FindFirstChild(side .. " Leg") or char:FindFirstChild(side .. "Leg")
     if not upper then
         for _, d in ipairs(char:GetChildren()) do
-            if d:IsA("BasePart") and d.Name:match("^Right.*[Uu]pper.*Leg$") then upper = d break end
+            if d:IsA("BasePart") and d.Name:match("^" .. side .. ".*[Uu]pper.*Leg$") then upper = d break end
         end
     end
     if not upper then
         for _, d in ipairs(char:GetChildren()) do
-            if d:IsA("BasePart") and d.Name:match("^Right.*Leg$") then upper = d break end
+            if d:IsA("BasePart") and d.Name:match("^" .. side .. ".*Leg$") then upper = d break end
         end
     end
-    local lower = char:FindFirstChild("RightLowerLeg") or char:FindFirstChild("Right Lower Leg")
-    local foot  = char:FindFirstChild("RightFoot") or char:FindFirstChild("Right Foot")
+    local lower = char:FindFirstChild(side .. "LowerLeg") or char:FindFirstChild(side .. " Lower Leg")
+    local foot  = char:FindFirstChild(side .. "Foot") or char:FindFirstChild(side .. " Foot")
     return upper, lower, foot
 end
 
-local function findKorbloxPart(char)
+local function findLegParts(char)
+    return findLegPartsSide(char, "Right")
+end
+
+local function findKorbloxPart(char, side)
     if not S.partsFolder or not S.partsFolder.Parent then return nil end
+    local want = partNameFor(side)
     for _, p in ipairs(S.partsFolder:GetChildren()) do
-        if p:IsA("BasePart") and p.Name == "SleepKorbloxLeg" then
+        if p:IsA("BasePart") and p.Name == want then
             local w = p:FindFirstChildWhichIsA("WeldConstraint")
             if w and w.Part1 and w.Part1:IsDescendantOf(char) then return p end
         end
     end
 end
 
+local function korbloxSideOk(char, side)
+    if char:FindFirstChild(meshNameFor(side)) then return true end
+    return findKorbloxPart(char, side) ~= nil
+end
+
 local function korbloxOk(char)
-    if char:FindFirstChild("SleepKorblox") then return true end
-    return findKorbloxPart(char) ~= nil
+    return korbloxSideOk(char, "Right") and korbloxSideOk(char, "Left")
 end
 
 local function clearKorblox(char)
     if not char then return end
-    local cm = char:FindFirstChild("SleepKorblox")
-    if cm then pcall(function() cm:Destroy() end) end
-    local p = findKorbloxPart(char)
-    if p then pcall(function() p:Destroy() end) end
-    local upper, lower, foot = findLegParts(char)
-    setHidden(upper, false)
-    setHidden(lower, false)
-    setHidden(foot, false)
+    for _, side in ipairs(LEG_SIDES) do
+        local cm = char:FindFirstChild(meshNameFor(side))
+        if cm then pcall(function() cm:Destroy() end) end
+        local p = findKorbloxPart(char, side)
+        if p then pcall(function() p:Destroy() end) end
+        local upper, lower, foot = findLegPartsSide(char, side)
+        setHidden(upper, false)
+        setHidden(lower, false)
+        setHidden(foot, false)
+    end
     local s = S.savedCharMesh[char]
     if s then
-        local m = Instance.new("CharacterMesh")
-        m.Name = "SleepKorbloxRestore"
-        m.BodyPart = Enum.BodyPart.RightLeg
-        m.MeshId = s.mesh
-        m.OverlayTextureId = s.tex
-        m.Parent = char
+        for _, side in ipairs(LEG_SIDES) do
+            local d = s[side]
+            if d then
+                local m = Instance.new("CharacterMesh")
+                m.Name = "SleepKorbloxRestore"
+                m.BodyPart = bodyPartFor(side)
+                m.MeshId = d.mesh
+                m.OverlayTextureId = d.tex
+                m.Parent = char
+            end
+        end
         S.savedCharMesh[char] = nil
     end
 end
@@ -606,7 +691,7 @@ local function getMeshPart()
     return nil
 end
 
-local function buildKorbloxLeg(char, upper, lower, foot)
+local function buildKorbloxLeg(char, side, upper, lower, foot)
     local top = upper.CFrame * CFrame.new(0, upper.Size.Y / 2, 0)
     local bottom
     if foot and foot:IsA("BasePart") then
@@ -622,6 +707,7 @@ local function buildKorbloxLeg(char, upper, lower, foot)
     local up = delta.Magnitude > 1e-3 and delta.Unit or Vector3.new(0, 1, 0)
     local mid = (a + b) / 2
     local w = math.clamp(math.max(upper.Size.X, upper.Size.Z) * 1.05, 0.3, 1.2)
+    local sx = (side == "Left") and -w or w
 
     local part = getMeshPart()
     if part then
@@ -629,16 +715,16 @@ local function buildKorbloxLeg(char, upper, lower, foot)
             part.TextureID = TEX
             part.MeshId = MESH
         end)
-        part.Name = "SleepKorbloxLeg"
+        part.Name = partNameFor(side)
     else
         part = Instance.new("Part")
-        part.Name = "SleepKorbloxLeg"
+        part.Name = partNameFor(side)
         local sm = Instance.new("SpecialMesh", part)
         sm.MeshType = Enum.MeshType.FileMesh
         sm.MeshId = MESH
         sm.TextureId = TEX
     end
-    part.Size = Vector3.new(w, len, w)
+    part.Size = Vector3.new(sx, len, w)
     part.CFrame = CFrame.lookAt(mid, mid + upper.CFrame.RightVector, up)
     part.Anchored = false
     part.CanCollide = false
@@ -660,6 +746,40 @@ local function buildKorbloxLeg(char, upper, lower, foot)
     setHidden(foot, true)
 end
 
+local function applyKorbloxSide(char, side)
+    if korbloxSideOk(char, side) then return end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if not hum then return end
+
+    if hum.RigType == Enum.HumanoidRigType.R6 and S.charMode[char] ~= "weld" then
+        S.cmTries[char] = (S.cmTries[char] or 0) + 1
+        if S.cmTries[char] > 5 then
+            S.charMode[char] = "weld"
+            S.weldMode = true
+        else
+            for _, d in ipairs(char:GetChildren()) do
+                if d:IsA("CharacterMesh") and d.BodyPart == bodyPartFor(side) and not d.Name:match("^SleepKorblox") then
+                    S.savedCharMesh[char] = S.savedCharMesh[char] or {}
+                    S.savedCharMesh[char][side] = { mesh = d.MeshId, tex = d.OverlayTextureId }
+                    pcall(function() d:Destroy() end)
+                    break
+                end
+            end
+            local m = Instance.new("CharacterMesh")
+            m.Name = meshNameFor(side)
+            m.BodyPart = bodyPartFor(side)
+            m.MeshId = 101851696
+            m.OverlayTextureId = 101851254
+            m.Parent = char
+            return
+        end
+    end
+
+    local upper, lower, foot = findLegPartsSide(char, side)
+    if not upper then return end
+    buildKorbloxLeg(char, side, upper, lower, foot)
+end
+
 local function applyKorblox(char, on)
     if not char then return end
     local hum = char:FindFirstChildOfClass("Humanoid")
@@ -670,299 +790,36 @@ local function applyKorblox(char, on)
         S.cmTries[char] = nil
         return
     end
-    if korbloxOk(char) then return end
-
-    if hum.RigType == Enum.HumanoidRigType.R6 and S.charMode[char] ~= "weld" then
-        S.cmTries[char] = (S.cmTries[char] or 0) + 1
-        if S.cmTries[char] > 5 then
-            S.charMode[char] = "weld"
-            S.weldMode = true
-        else
-            for _, d in ipairs(char:GetChildren()) do
-                if d:IsA("CharacterMesh") and d.BodyPart == Enum.BodyPart.RightLeg and d.Name ~= "SleepKorblox" then
-                    S.savedCharMesh[char] = { mesh = d.MeshId, tex = d.OverlayTextureId }
-                    pcall(function() d:Destroy() end)
-                    break
-                end
-            end
-            local m = Instance.new("CharacterMesh")
-            m.Name = "SleepKorblox"
-            m.BodyPart = Enum.BodyPart.RightLeg
-            m.MeshId = 101851696
-            m.OverlayTextureId = 101851254
-            m.Parent = char
-            return
-        end
-    end
-    local upper, lower, foot = findLegParts(char)
-    if not upper then return end
-    buildKorbloxLeg(char, upper, lower, foot)
+    applyKorbloxSide(char, "Right")
+    applyKorbloxSide(char, "Left")
 end
 
 local function cleanupParts(list)
     if not S.partsFolder or not S.partsFolder.Parent then return end
     for _, p in ipairs(S.partsFolder:GetChildren()) do
         if not p:GetAttribute(S.tailAttr) then
-            local w = p:FindFirstChildWhichIsA("WeldConstraint")
             local alive = false
-            if w then
+            local function check(w)
+                if not w then return end
                 for i = 1, #list do
                     local c = list[i]
                     if (w.Part0 and w.Part0:IsDescendantOf(c)) or (w.Part1 and w.Part1:IsDescendantOf(c)) then
                         alive = true
-                        break
+                        return
                     end
+                end
+            end
+            if p:IsA("BasePart") then check(p:FindFirstChildWhichIsA("WeldConstraint")) end
+            if not alive then
+                for _, d in ipairs(p:GetDescendants()) do
+                    if d:IsA("WeldConstraint") then check(d) end
+                    if alive then break end
                 end
             end
             if not alive then pcall(function() p:Destroy() end) end
         end
     end
     if S.meshCache and not S.meshCache.Parent then S.meshCache = nil end
-end
-
--- ============================== ушки и хвост ==============================
-
-local function clearFur()
-    for i = 1, #S.furEars do pcall(function() S.furEars[i]:Destroy() end) end
-    for i = 1, #S.furTail do pcall(function() S.furTail[i]:Destroy() end) end
-    S.furEars, S.furTail, S.furChar = {}, {}, nil
-    if S.furAnim then pcall(function() S.furAnim:Disconnect() end) S.furAnim = nil end
-end
-
-local function furPart(name, size, color, meshType)
-    local p = Instance.new("Part")
-    p.Name = name
-    p.Size = size
-    p.Color = color
-    p.Material = Enum.Material.SmoothPlastic
-    p.Anchored = false
-    p.CanCollide = false
-    p.CanQuery = false
-    p.CanTouch = false
-    p.CastShadow = true
-    pcall(function() p.Massless = true end)
-    local m = Instance.new("SpecialMesh")
-    m.MeshType = meshType
-    m.Parent = p
-    return p
-end
-
-local function buildEar(head, side, sign)
-    local ear = furPart("SleepEar" .. side, Vector3.new(0.40, 0.58, 0.16) * S.furSize, S.furTint, S.earMesh)
-    ear:SetAttribute(S.earAttr, true)
-    ear.CFrame = head.CFrame
-        * CFrame.new(sign * 0.30 * head.Size.X, head.Size.Y * 0.5 + 0.05, -0.02)
-        * CFrame.Angles(math.rad(-8), 0, math.rad(sign * -22))
-    ear.Parent = getFolder()
-
-    local inner = furPart("SleepEarInner" .. side, ear.Size * Vector3.new(0.52, 0.62, 0.55), S.furInner, S.earMesh)
-    inner:SetAttribute(S.earAttr, true)
-    inner.CastShadow = false
-    inner.CFrame = ear.CFrame * CFrame.new(0, -0.02, -0.075)
-    inner.Parent = getFolder()
-
-    for _, p in ipairs({ ear, inner }) do
-        local w = Instance.new("WeldConstraint")
-        w.Part0 = p
-        w.Part1 = head
-        w.Parent = p
-        table.insert(S.furEars, p)
-    end
-end
-
-local function buildTail(n)
-    for i = 1, n do
-        local t = i / n
-        local s = (0.26 - t * 0.13) * S.furSize
-        local p = furPart("SleepTail" .. i, Vector3.new(s, s, s), S.furTint, S.tailMesh)
-        p.Anchored = true
-        p:SetAttribute(S.tailAttr, true)
-        p.Parent = getFolder()
-        S.furTail[i] = p
-    end
-end
-
-local function tailAnim()
-    if S.furAnim then return end
-    S.furAnim = track(RunS.RenderStepped:Connect(function()
-        local char = S.furChar
-        if not char or not char.Parent then return end
-        local root = char:FindFirstChild("HumanoidRootPart")
-        if not root then return end
-        local t = os.clock()
-        local base = root.CFrame
-        local acc = CFrame.new(0, root.Size.Y * 0.15, root.Size.Z * 0.5)
-            * CFrame.Angles(math.rad(-18), 0, 0)
-        for i = 1, #S.furTail do
-            local seg = S.furTail[i]
-            if seg and seg.Parent then
-                local swayY = math.sin(t * 2.2 * S.furSway + i * 0.55) * math.rad(7) * S.furSway
-                local swayX = math.sin(t * 1.7 * S.furSway + i * 0.4) * math.rad(3)
-                acc = acc * CFrame.Angles(math.rad(-7) + swayX, swayY, 0)
-                acc = acc * CFrame.new(0, 0, seg.Size.Z * 0.5)
-                seg.CFrame = base * acc
-            end
-        end
-    end))
-end
-
-local function applyFur(char, on)
-    if not on then clearFur() return end
-    if not char or S.furChar == char then return end
-    clearFur()
-    local head = char:FindFirstChild("Head")
-    local root = char:FindFirstChild("HumanoidRootPart")
-    if not head or not head:IsA("BasePart") or not root then return end
-    S.furChar = char
-    local ok = pcall(function()
-        buildEar(head, "R", 1)
-        buildEar(head, "L", -1)
-        buildTail(9)
-        tailAnim()
-    end)
-    if not ok then clearFur() end
-end
-
-local function refreshFur()
-    clearFur()
-    if S.furOn then
-        local c = myChar()
-        if c then pcall(applyFur, c, true) end
-    end
-end
-
--- ============================== чулки ==============================
-
-local function findLegSide(char, side)
-    local upper, lower, foot
-    for _, d in ipairs(char:GetChildren()) do
-        if d:IsA("BasePart") then
-            local n = d.Name
-            if n == side .. "UpperLeg" or n == side .. " Leg" or n == side .. "Leg" then
-                upper = d
-            elseif n == side .. "LowerLeg" or n == side .. " Lower Leg" then
-                lower = d
-            elseif n == side .. "Foot" or n == side .. " Foot" then
-                foot = d
-            end
-        end
-    end
-    return upper, lower, foot
-end
-
-local function hidePants(char)
-    local p = char:FindFirstChildOfClass("Pants")
-    if not p then return end
-    if not S.savedPants[char] then
-        S.savedPants[char] = { tpl = p.PantsTemplate, color = p.Color3 }
-    end
-    pcall(function() p:Destroy() end)
-end
-
-local function restorePants(char)
-    local s = S.savedPants[char]
-    S.savedPants[char] = nil
-    if not s then return end
-    local p = Instance.new("Pants")
-    p.PantsTemplate = s.tpl
-    p.Color3 = s.color
-    p.Parent = char
-end
-
-local function clearStockings()
-    if not S.partsFolder or not S.partsFolder.Parent then return end
-    for _, p in ipairs(S.partsFolder:GetChildren()) do
-        if p:GetAttribute(S.stockAttr) then pcall(function() p:Destroy() end) end
-    end
-end
-
-local function hasStockings(char)
-    if not S.partsFolder or not S.partsFolder.Parent then return false end
-    for _, p in ipairs(S.partsFolder:GetChildren()) do
-        if p:GetAttribute(S.stockAttr) then
-            local w = p:FindFirstChildWhichIsA("WeldConstraint")
-            if w and w.Part1 and w.Part1:IsDescendantOf(char) then return true end
-        end
-    end
-    return false
-end
-
-local function stockPart(w, len, cf, color, name)
-    local p = Instance.new("Part")
-    p.Name = name
-    p.Size = Vector3.new(w, len, w)
-    p.CFrame = cf
-    p.Anchored = false
-    p.CanCollide = false
-    p.CanQuery = false
-    p.CanTouch = false
-    p.CastShadow = false
-    p.Material = S.matCloth
-    p.Color = color
-    p.TopSurface = Enum.SurfaceType.Smooth
-    p.BottomSurface = Enum.SurfaceType.Smooth
-    pcall(function() p.Massless = true end)
-    p:SetAttribute(S.stockAttr, true)
-    p.Parent = getFolder()
-    return p
-end
-
-local function weldTo(part, other)
-    local w = Instance.new("WeldConstraint")
-    w.Part0 = part
-    w.Part1 = other
-    w.Parent = part
-end
-
-local function buildStocking(side, upper, lower)
-    local w = math.clamp(math.max(upper.Size.X, upper.Size.Z) * 1.08, 0.28, 1.1)
-    local top = upper.CFrame * CFrame.new(0, upper.Size.Y * 0.22, 0)
-    local knee = upper.CFrame * CFrame.new(0, -upper.Size.Y * 0.5, 0)
-    local a, b = top.Position, knee.Position
-    local len = math.clamp((a - b).Magnitude, 0.3, 6)
-    local up = (a - b).Magnitude > 1e-3 and (a - b).Unit or Vector3.new(0, 1, 0)
-    local mid = (a + b) / 2
-
-    local p1 = stockPart(w, len, CFrame.lookAt(mid, mid + upper.CFrame.RightVector, up), S.stockTint, "SleepStocking" .. side .. "U")
-    weldTo(p1, upper)
-
-    local lace = stockPart(w * 1.16, 0.22, CFrame.lookAt(a, a + upper.CFrame.RightVector, up), S.stockLace, "SleepStockingLace" .. side)
-    weldTo(lace, upper)
-
-    if lower then
-        local c = lower.CFrame * CFrame.new(0, lower.Size.Y * 0.5, 0)
-        local d = lower.CFrame * CFrame.new(0, -lower.Size.Y * 0.5, 0)
-        local len2 = math.clamp((c.Position - d.Position).Magnitude, 0.2, 6)
-        local up2 = (c.Position - d.Position).Magnitude > 1e-3 and (c.Position - d.Position).Unit or Vector3.new(0, 1, 0)
-        local mid2 = (c.Position + d.Position) / 2
-        local p2 = stockPart(w * 0.95, len2, CFrame.lookAt(mid2, mid2 + lower.CFrame.RightVector, up2), S.stockTint, "SleepStocking" .. side .. "L")
-        weldTo(p2, lower)
-    end
-end
-
-local function applyStockings(char, on)
-    if not char then return end
-    if not on then
-        clearStockings()
-        restorePants(char)
-        return
-    end
-    hidePants(char)
-    if hasStockings(char) then return end
-    pcall(function()
-        for _, side in ipairs({ "Left", "Right" }) do
-            local upper, lower = findLegSide(char, side)
-            if upper then buildStocking(side, upper, lower) end
-        end
-    end)
-end
-
-local function refreshStock()
-    clearStockings()
-    if S.stockOn then
-        local c = LP.Character or myChar()
-        if c then pcall(applyStockings, c, true) end
-    end
 end
 
 -- ============================== ноклип ==============================
@@ -1751,6 +1608,19 @@ local function isAuraFx(d)
     return d:GetAttribute("SleepAura") == true
 end
 
+local function isAccFx(d)
+    local p = d.Parent
+    while p do
+        if p:GetAttribute(S.accAttr) then return true end
+        p = p.Parent
+    end
+    return false
+end
+
+local function isOurFx(d)
+    return isAuraFx(d) or isAccFx(d) or d:GetAttribute("SleepGray") == true
+end
+
 local function capture()
     if S.orig.done then return end
     S.orig.done = true
@@ -1767,13 +1637,14 @@ local function capture()
 end
 
 local function killEmitter(d)
-    if isAuraFx(d) then return end
+    if isOurFx(d) then return end
     if not d.Enabled then return end
     d.Enabled = false
     table.insert(S.killedParts, d)
 end
 
 local function killFx(d)
+    if isOurFx(d) then return end
     if not d.Enabled then return end
     d.Enabled = false
     table.insert(S.killedFx, d)
@@ -1822,7 +1693,7 @@ local function setParticles(off)
         capture()
         local n = 0
         for _, d in ipairs(WS:GetDescendants()) do
-            if isEmitter(d) and d.Enabled and not isAuraFx(d) then
+            if isEmitter(d) and d.Enabled and not isOurFx(d) then
                 d.Enabled = false
                 table.insert(S.killedParts, d)
                 n = n + 1
@@ -1859,21 +1730,94 @@ local function setCap(v)
 end
 
 local function syncFps()
-    setQuality(S.boost)
-    setShadows(S.boost and S.shadowsOff)
+    setQuality(S.boost or S.grayOn)
+    setShadows((S.boost and S.shadowsOff) or S.grayOn)
     setPostFx(S.boost and S.fxOff)
     setParticles(S.boost and S.partsOff)
     setCap(S.cap)
 end
 
+-- ============================== серый режим ==============================
+
+local GRAY = Color3.fromRGB(128, 128, 128)
+local GRAY_AMB = Color3.fromRGB(92, 92, 92)
+local GRAY_OUT = Color3.fromRGB(112, 112, 112)
+
+local function applyGray(on)
+    S.grayOn = on
+    if on then
+        if not S.graySaved then
+            S.graySaved = {
+                ambient = Lighting.Ambient, outdoor = Lighting.OutdoorAmbient,
+                brightness = Lighting.Brightness, fogColor = Lighting.FogColor,
+                fogStart = Lighting.FogStart, fogEnd = Lighting.FogEnd,
+                shadows = Lighting.GlobalShadows,
+            }
+        end
+        if not S.grayFx or not S.grayFx.Parent then
+            if S.grayFx then pcall(function() S.grayFx:Destroy() end) end
+            local cc = Instance.new("ColorCorrectionEffect")
+            cc.Name = "SleepGray"
+            cc:SetAttribute("SleepGray", true)
+            cc.Saturation = -1
+            cc.Contrast = 0.07
+            cc.Brightness = 0.01
+            cc.Parent = Lighting
+            S.grayFx = cc
+        end
+        pcall(function()
+            settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
+            settings().Rendering.MeshPartDetailLevel = Enum.MeshPartDetailLevel.Level01
+        end)
+        Lighting.GlobalShadows = false
+        Lighting.EnvironmentDiffuseScale = 0
+        Lighting.EnvironmentSpecularScale = 0
+        Lighting.Ambient = GRAY_AMB
+        Lighting.OutdoorAmbient = GRAY_OUT
+        Lighting.Brightness = 1.3
+        Lighting.FogColor = GRAY
+        Lighting.FogStart = 0
+        Lighting.FogEnd = 900
+    else
+        if S.grayFx then pcall(function() S.grayFx:Destroy() end) S.grayFx = nil end
+        local s = S.graySaved
+        S.graySaved = nil
+        if s then
+            pcall(function()
+                Lighting.Ambient = s.ambient
+                Lighting.OutdoorAmbient = s.outdoor
+                Lighting.Brightness = s.brightness
+                Lighting.FogColor = s.fogColor
+                Lighting.FogStart = s.fogStart
+                Lighting.FogEnd = s.fogEnd
+                Lighting.GlobalShadows = s.shadows
+            end)
+        end
+        syncFps()
+    end
+end
+
+local function syncGray()
+    if not S.grayOn then return end
+    if Lighting.FogColor ~= GRAY then Lighting.FogColor = GRAY end
+    if Lighting.FogEnd ~= 900 then Lighting.FogEnd = 900 end
+    if Lighting.Ambient ~= GRAY_AMB then Lighting.Ambient = GRAY_AMB end
+    if Lighting.OutdoorAmbient ~= GRAY_OUT then Lighting.OutdoorAmbient = GRAY_OUT end
+    if Lighting.GlobalShadows then Lighting.GlobalShadows = false end
+    if not S.grayFx or not S.grayFx.Parent then
+        S.grayFx = nil
+        applyGray(true)
+    end
+end
+
 track(WS.DescendantAdded:Connect(function(d)
     if not S.boost then return end
-    if S.partsOff and isEmitter(d) then pcall(killEmitter, d) end
+    if S.partsOff and isEmitter(d) and not isOurFx(d) then pcall(killEmitter, d) end
 end))
 
 track(Lighting.ChildAdded:Connect(function(d)
     if not S.boost then return end
-    if S.fxOff and d:IsA("PostEffect") then pcall(killFx, d) end
+    if S.fxOff and d:IsA("PostEffect") and not isOurFx(d) then pcall(killFx, d) end
 end))
 
 task.spawn(function()
@@ -1915,14 +1859,6 @@ local function enforce()
         end
     end
 
-    if n > 0 and (S.furOn or S.stockOn) then
-        local mine = LP.Character or myChar()
-        if mine then
-            if S.furOn then pcall(applyFur, mine, true) end
-            if S.stockOn then pcall(applyStockings, mine, true) end
-        end
-    end
-
     if n > 0 then pcall(cleanupParts, list) end
 
     if S.auraOn then
@@ -1931,9 +1867,13 @@ local function enforce()
     end
 
     if S.accCurrent ~= 0 then
-        if S.accState == "ready" and not hasAcc() and os.clock() - S.accMountAt > 0.4 then
-            S.accMountAt = os.clock()
-            pcall(mountAcc)
+        if S.accState == "ready" then
+            if not hasAcc() and os.clock() - S.accMountAt > 0.4 then
+                S.accMountAt = os.clock()
+                pcall(mountAcc)
+            end
+        elseif S.accState == "idle" and not S.accTemplate then
+            loadAccAsync(S.accCurrent)
         elseif S.accState == "failed" and os.clock() - S.accFailAt > 3 then
             loadAccAsync(S.accCurrent)
         end
@@ -1941,6 +1881,7 @@ local function enforce()
 
     pcall(applyFov)
     if S.skyMode ~= "off" then pcall(syncSky) end
+    if S.grayOn then pcall(syncGray) end
 end
 
 pcall(function()
@@ -2003,11 +1944,8 @@ local function watchChar(char)
     end))
 
     track(char.ChildAdded:Connect(function(d)
-        if d:IsA("Pants") and S.stockOn then
-            task.defer(function() pcall(hidePants, char) end)
-        end
         if not CONFIG.korblox then return end
-        if d:IsA("CharacterMesh") and d.BodyPart == Enum.BodyPart.RightLeg and d.Name ~= "SleepKorblox" then
+        if d:IsA("CharacterMesh") and (d.BodyPart == Enum.BodyPart.RightLeg or d.BodyPart == Enum.BodyPart.LeftLeg) and not d.Name:match("^SleepKorblox") then
             pcall(function() d:Destroy() end)
             task.defer(enforce)
         end
@@ -2015,9 +1953,9 @@ local function watchChar(char)
 
     track(char.ChildRemoved:Connect(function(d)
         if not CONFIG.korblox then return end
-        if d.Name == "SleepKorblox" then
+        if d.Name:match("^SleepKorblox") then
             task.defer(enforce)
-        elseif d:IsA("CharacterMesh") and d.BodyPart == Enum.BodyPart.RightLeg then
+        elseif d:IsA("CharacterMesh") and (d.BodyPart == Enum.BodyPart.RightLeg or d.BodyPart == Enum.BodyPart.LeftLeg) then
             task.defer(enforce)
         end
     end))
@@ -2811,7 +2749,7 @@ local function build()
         end
         status(v and "headless включён" or "headless выключен")
     end)
-    S.setKorblox = row("Korblox", CONFIG.korblox, function(v)
+    S.setKorblox = row("Korblox (обе ноги)", CONFIG.korblox, function(v)
         CONFIG.korblox = v
         if v and not CONFIG.force and S.setForce then S.setForce(true) end
         for i = 1, #targets() do
@@ -2825,49 +2763,6 @@ local function build()
         enforce()
         status(v and "фиксация: жёсткая" or "фиксация: мягкая")
     end, 26)
-
-    section("УШКИ И ХВОСТ")
-    S.setFur = row("Ушки и хвост", S.furOn, function(v)
-        S.furOn = v
-        if v then
-            local c = myChar()
-            if c then pcall(applyFur, c, true) end
-            status("ушки и хвост включены")
-        else
-            clearFur()
-            status("ушки и хвост выключены")
-        end
-    end)
-    local fg = gridBox(2, 4)
-    for _, c in ipairs(FUR_COLORS) do
-        chip(fg, c.name, function()
-            S.furTint = c.color
-            S.furInner = c.inner
-            if S.furOn then refreshFur() end
-            status("мех: " .. c.name)
-        end, c.color)
-    end
-    slider("Размер меха", 0.6, 1.8, S.furSize, function(v)
-        S.furSize = v
-        if S.furOn then refreshFur() end
-    end, 0.1, function(v) return string.format("%.1f", v) end)
-    slider("Виляние хвоста", 0.2, 2.5, S.furSway, function(v) S.furSway = v end, 0.1, function(v) return string.format("%.1f", v) end)
-
-    section("ЧУЛКИ")
-    S.setStock = row("Штаны -> чулки", S.stockOn, function(v)
-        S.stockOn = v
-        local c = LP.Character or myChar()
-        if c then pcall(applyStockings, c, v) end
-        status(v and "чулки надеты" or "чулки сняты")
-    end)
-    local sg2 = gridBox(1, 4)
-    for _, c in ipairs(STOCK_COLORS) do
-        chip(sg2, c.name, function()
-            S.stockTint = c.color
-            if S.stockOn then refreshStock() end
-            status("чулки: " .. c.name)
-        end, c.color)
-    end
 
     S.panel = S.pages.aura
     section("ЦВЕТ")
@@ -2915,13 +2810,14 @@ local function build()
 
     S.panel = S.pages.head
     section("АКСЕССУАРЫ")
+    local ag = gridBox(5, 2)
     for _, a in ipairs(ACCS) do
-        button(a.name, function()
+        chip(ag, a.name, function()
             setAcc(a.id)
             status("аксессуар: " .. a.name)
         end)
     end
-    button("Снять", function()
+    chip(ag, "Снять", function()
         setAcc(0)
         status("аксессуар снят")
     end)
@@ -2929,6 +2825,10 @@ local function build()
         S.accOffsetY = v
         if S.accCurrent ~= 0 then reAcc() end
     end, 0.05)
+    slider("Прозрачность", 0, 1, S.accAlpha, function(v)
+        S.accAlpha = v
+        applyAccAlpha()
+    end, 0.05, function(v) return tostring(math.floor(v * 100 + 0.5)) .. "%" end)
 
     S.panel = S.pages.move
     section("ПРЫЖОК")
@@ -2983,7 +2883,7 @@ local function build()
     end)
     row("Тени off", S.shadowsOff, function(v)
         S.shadowsOff = v
-        setShadows(S.boost and v)
+        setShadows((S.boost and v) or S.grayOn)
     end, 26)
     row("Эффекты off", S.fxOff, function(v)
         S.fxOff = v
@@ -2997,6 +2897,12 @@ local function build()
         S.cap = v
         setCap(v)
     end, 5)
+    section("СЕРЫЙ РЕЖИМ")
+    row("Серое небо и текстуры (макс. FPS)", S.grayOn, function(v)
+        if v and S.setBoost and not S.boost then S.setBoost(true) end
+        applyGray(v)
+        status(v and "серый режим включён" or "серый режим выключен")
+    end)
 
     S.panel = S.pages.misc
     section("HUD")
@@ -3069,10 +2975,9 @@ local function build()
 
         refreshScan()
         syncFps()
+        if S.grayOn then pcall(applyGray, true) end
         if S.protectParts then pcall(scanHazards) end
         if S.auraOn then refreshAura() end
-        if S.furOn then refreshFur() end
-        if S.stockOn then refreshStock() end
         if S.skyMode ~= "off" then pcall(applySky, S.skyMode) end
 
         for _ = 1, 6 do
@@ -3090,15 +2995,15 @@ local function build()
         print("[Sleep] риг:", hum and hum.RigType.Name or "нет")
         print("[Sleep] weld-режим:", tostring(S.weldMode))
         print("[Sleep] CreateMeshPartAsync:", S.meshCache and "ок" or "недоступен")
+        print("[Sleep] коробокс: правая", tostring(char and korbloxSideOk(char, "Right")), "левая", tostring(char and korbloxSideOk(char, "Left")))
         print("[Sleep] аура:", tostring(S.auraOn), "стиль:", S.auraStyle, "цель:", S.auraChar and "есть" or "нет")
-        print("[Sleep] аксессуар:", S.accCurrent, "| состояние:", S.accState, "| статус:", S.accLast)
+        print("[Sleep] аксессуар:", S.accCurrent, "| состояние:", S.accState, "| статус:", S.accLast, "| прозрачность:", S.accAlpha)
         print("[Sleep] защита:", tostring(S.protectParts), "здоровье:", tostring(S.godHealth))
         print("[Sleep] ноклип:", tostring(CONFIG.noclip), "частей:", #S.noclipSaved)
         print("[Sleep] частей в папке:", S.partsFolder and #S.partsFolder:GetChildren() or 0)
         print("[Sleep] fps:", tostring(S.boost), "частиц убито:", #S.killedParts)
+        print("[Sleep] серый режим:", tostring(S.grayOn), "эффект:", S.grayFx and "есть" or "нет")
         print("[Sleep] FOV:", tostring(S.fovTarget), "небо:", S.skyMode, "HUD:", tostring(S.hudOn))
-        print("[Sleep] мех:", tostring(S.furOn), "ушек:", #S.furEars, "хвост:", #S.furTail)
-        print("[Sleep] чулки:", tostring(S.stockOn))
         print("[Sleep] звук:", tostring(S.sndOn), "id:", S.sndId)
         status("диагностика в консоли")
     end)
@@ -3113,8 +3018,6 @@ local function build()
         S.accTemplate = nil
         S.accState = "idle"
         S.boost, S.shadowsOff, S.fxOff, S.partsOff = false, false, false, false
-        S.furOn = false
-        S.stockOn = false
         if S.setHeadless then S.setHeadless(false) end
         if S.setKorblox then S.setKorblox(false) end
         if S.setForce then S.setForce(false) end
@@ -3123,8 +3026,7 @@ local function build()
         if S.setAura then S.setAura(false) end
         if S.setNoClip then S.setNoClip(false) end
         if S.setHudRow then S.setHudRow(false) end
-        if S.setFur then S.setFur(false) end
-        if S.setStock then S.setStock(false) end
+        if S.grayOn then pcall(applyGray, false) end
         pcall(restoreNoclip)
         pcall(clearHazards)
         syncFps()
@@ -3135,10 +3037,6 @@ local function build()
         end
         pcall(clearAura)
         pcall(clearAcc)
-        pcall(clearFur)
-        pcall(clearStockings)
-        local mine = LP.Character
-        if mine then pcall(restorePants, mine) end
         pcall(applySky, "off")
         S.fovTarget = 70
         pcall(applyFov)
@@ -3171,9 +3069,8 @@ local function build()
         pcall(function() CAS:UnbindAction("SleepMenu") end)
         pcall(function() CAS:UnbindAction("SleepHud") end)
         pcall(clearAura)
-        pcall(clearFur)
-        pcall(clearStockings)
         pcall(restoreNoclip)
+        if S.grayFx then pcall(function() S.grayFx:Destroy() end) end
         if S.partsFolder then
             for _, o in ipairs(S.partsFolder:GetChildren()) do pcall(function() o:Destroy() end) end
         end
