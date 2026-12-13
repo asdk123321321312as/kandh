@@ -1,5 +1,51 @@
 -- Sleepscript
+-- правки: видимый вывод ошибок, фикс forward-reference mountAcc, фикс setOpen, ожидание LP с таймаутом
 print("[Sleep] старт")
+
+local function showFatal(msg)
+    pcall(function() warn("[Sleep] " .. tostring(msg)) end)
+    pcall(function()
+        local plr = game:GetService("Players").LocalPlayer
+        local parent = (gethui and gethui()) or (plr and plr:FindFirstChild("PlayerGui")) or game:GetService("CoreGui")
+        local old = parent:FindFirstChild("SleepFatal")
+        if old then old:Destroy() end
+        local g = Instance.new("ScreenGui")
+        g.Name = "SleepFatal"
+        g.ResetOnSpawn = false
+        g.DisplayOrder = 1000000
+        local f = Instance.new("Frame")
+        f.Size = UDim2.new(0, 520, 0, 170)
+        f.Position = UDim2.fromOffset(20, 20)
+        f.BackgroundColor3 = Color3.fromRGB(20, 12, 14)
+        f.BorderSizePixel = 0
+        f.Parent = g
+        Instance.new("UICorner", f).CornerRadius = UDim.new(0, 10)
+        local t = Instance.new("TextLabel")
+        t.Size = UDim2.new(1, -16, 1, -16)
+        t.Position = UDim2.fromOffset(8, 8)
+        t.BackgroundTransparency = 1
+        t.Font = Enum.Font.Code
+        t.TextSize = 11
+        t.TextWrapped = true
+        t.TextXAlignment = Enum.TextXAlignment.Left
+        t.TextYAlignment = Enum.TextYAlignment.Top
+        t.TextColor3 = Color3.fromRGB(255, 140, 140)
+        t.Text = "SLEEPSCRIPT ERROR\n\n" .. tostring(msg)
+        t.Parent = f
+        local b = Instance.new("TextButton")
+        b.Size = UDim2.fromOffset(70, 20)
+        b.Position = UDim2.new(1, -78, 1, -26)
+        b.BackgroundColor3 = Color3.fromRGB(60, 30, 34)
+        b.TextColor3 = Color3.fromRGB(255, 200, 200)
+        b.Font = Enum.Font.GothamBold
+        b.TextSize = 10
+        b.Text = "закрыть"
+        b.Parent = f
+        Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
+        b.MouseButton1Click:Connect(function() g:Destroy() end)
+        g.Parent = parent
+    end)
+end
 
 local okTop, errTop = xpcall(function()
 
@@ -24,7 +70,13 @@ pcall(function() SoundS = ref(game:GetService("SoundService")) end)
 if not SoundS then pcall(function() SoundS = game:GetService("SoundService") end) end
 local WS       = ref(workspace)
 local LP       = Players.LocalPlayer
-while not LP do task.wait() end
+local waitedLP = 0
+while not LP and waitedLP < 20 do
+    task.wait(0.1)
+    waitedLP = waitedLP + 0.1
+    LP = Players.LocalPlayer
+end
+if not LP then error("LocalPlayer не найден за 20 сек") end
 
 local ACCENT  = Color3.fromRGB(152, 132, 255)
 local ACCENT2 = Color3.fromRGB(96, 220, 255)
@@ -155,7 +207,8 @@ if setthreadidentity then pcall(setthreadidentity, 7) end
 local function track(c) table.insert(genv().SleepConns, c) return c end
 
 local function stealthGui(g)
-    local h = gethui and gethui()
+    local h = nil
+    if gethui then pcall(function() h = gethui() end) end
     local prot = protectgui or protect_gui or (syn and syn.protect_gui)
     if prot then pcall(prot, g) end
     if h then if pcall(function() g.Parent = h end) then return true end end
@@ -417,6 +470,8 @@ local function loadAcc(id)
     return nil, table.concat(errs, " | ")
 end
 
+local mountAcc -- forward decl (важно: используется ниже в loadAccAsync)
+
 local function loadAccAsync(id)
     S.accGen = (S.accGen or 0) + 1
     local gen = S.accGen
@@ -557,7 +612,7 @@ local function syncAccPose()
     end
 end
 
-local function mountAcc()
+function mountAcc()
     if S.accState ~= "ready" then return end
     if not S.accTemplate then
         S.accState = "idle"
@@ -1993,7 +2048,7 @@ local function watchChar(char)
                 if CONFIG.noclip then pcall(noclipOne, d, true) end
             end
             task.defer(enforce)
-        end)
+        end
     end))
 
     track(char.ChildAdded:Connect(function(d)
@@ -2430,7 +2485,11 @@ end
 
 local function setOpen(force)
     if not S.shell then return end
-    S.open = force ~= nil and force or not S.open
+    if force ~= nil then
+        S.open = force
+    else
+        S.open = not S.open
+    end
     if S.open then
         S.shell.Visible = true
         S.shell.BackgroundTransparency = 1
@@ -3166,7 +3225,10 @@ local function build()
 end
 
 local okBuild, buildErr = pcall(build)
-if not okBuild then print("[Sleep] ОШИБКА СБОРКИ:", tostring(buildErr)) end
+if not okBuild then
+    print("[Sleep] ОШИБКА СБОРКИ:", tostring(buildErr))
+    showFatal("сборка меню:\n" .. tostring(buildErr))
+end
 
 task.spawn(hudLoop)
 
@@ -3207,19 +3269,19 @@ end))
 pcall(getFolder)
 
 task.wait(1.2)
-enforce()
+pcall(enforce)
 
 print("[Sleep] готово")
 
 end, function(e)
     local tb = ""
     if debug and debug.traceback then
-        pcall(function() tb = "\n" .. tostring(debug.traceback("", 2)) end
+        pcall(function() tb = "\n" .. tostring(debug.traceback("", 2)) end)
     end
     return tostring(e) .. tb
 end)
 
 if not okTop then
     print("[Sleep] ОШИБКА:", errTop)
-    pcall(function() warn("[Sleep] " .. tostring(errTop)) end)
+    showFatal(errTop)
 end
