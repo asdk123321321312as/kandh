@@ -1,7 +1,7 @@
 -- Sleepscript
 print("[Sleep] старт")
 
-local okTop, errTop = xpcall(function() -- пизда
+local okTop, errTop = xpcall(function()
 
 local genv = (type(getgenv) == "function" and getgenv) or function() return _G end
 local ref = (type(cloneref) == "function" and cloneref) or function(s) return s end
@@ -16,7 +16,6 @@ local Players  = ref(game:GetService("Players"))
 local UIS      = ref(game:GetService("UserInputService"))
 local TweenS   = ref(game:GetService("TweenService"))
 local Lighting = ref(game:GetService("Lighting"))
-local AssetS   = ref(game:GetService("AssetService"))
 local RunS     = ref(game:GetService("RunService"))
 local CAS      = ref(game:GetService("ContextActionService"))
 local Stats    = ref(game:GetService("Stats"))
@@ -50,7 +49,7 @@ local S = {
     accTemplate = nil, accState = "idle", accMountAt = 0, accFailAt = 0, accCache = {},
     accAlpha = 0, accGen = 0, accNode = nil, accHead = nil, accHandle = nil, accAtt = nil,
     accOffsetCF = nil,
-    meshCache = {},
+    weldMode = false,
     hidingNow = false, origT = "SleepOrigT", partsFolder = nil,
 
     tailAttr = "SleepTail",
@@ -94,6 +93,9 @@ local S = {
 }
 S.hooked = setmetatable({}, { __mode = "k" })
 S.watched = setmetatable({}, { __mode = "k" })
+S.charMode = setmetatable({}, { __mode = "k" })
+S.cmTries = setmetatable({}, { __mode = "k" })
+S.savedCharMesh = setmetatable({}, { __mode = "k" })
 
 local ACCS = {
     { id = 132809431,       name = "Doomsekkar" },
@@ -363,15 +365,7 @@ local function headPartOf(char)
     end
     local hum = char:FindFirstChildOfClass("Humanoid")
     local root = hum and hum.RootPart
-    if root then
-        local top = root.Position + Vector3.new(0, root.Size.Y, 0)
-        local params = RaycastParams.new()
-        params.FilterType = Enum.RaycastFilterType.Exclude
-        params.FilterDescendantsInstances = { char }
-        local hit = WS:Raycast(top, Vector3.new(0, 4, 0), params)
-        if hit and hit.Instance and hit.Instance:IsA("BasePart") then return hit.Instance end
-        return root
-    end
+    if root then return root end
     return char.PrimaryPart
 end
 
@@ -506,7 +500,6 @@ local function prepPart(p)
     pcall(function() p.LocalTransparencyModifier = 0 end)
 end
 
--- точка крепления: берём HatAttachment самого ассета, он уже в системе координат головы
 local function hatAttachment(handle)
     for _, n in ipairs({ "HatAttachment", "AccessoryAttachment", "HatAttachment2" }) do
         local a = handle:FindFirstChild(n)
@@ -662,13 +655,23 @@ local function reAcc()
 end
 
 -- ============================== коробокс ==============================
+-- правая нога: как в исходном скрипте (101851696 / 101851254)
+-- левая нога: по той же схеме, свой меш 139607673
 
 local LEG_SIDES = { "Right", "Left" }
 
-local LEG_MESH = {
-    Right = "rbxassetid://139607718",
-    Left  = "rbxassetid://139607673",
-}
+local LEG_MESH = { Right = 101851696, Left = 139607673 }
+local LEG_TEX  = { Right = 101851254, Left = 101851254 }
+
+local function bodyPartFor(side)
+    if side == "Left" then return Enum.BodyPart.LeftLeg end
+    return Enum.BodyPart.RightLeg
+end
+
+local function meshNameFor(side)
+    if side == "Left" then return "SleepKorbloxL" end
+    return "SleepKorbloxR"
+end
 
 local function partNameFor(side)
     if side == "Left" then return "SleepKorbloxLegL" end
@@ -709,21 +712,31 @@ local function findKorbloxPart(char, side)
 end
 
 local function korbloxSideOk(char, side)
+    if char:FindFirstChild(meshNameFor(side)) then return true end
     return findKorbloxPart(char, side) ~= nil
 end
 
-local function getMeshPart(mesh)
-    S.meshCache = S.meshCache or {}
-    local c = S.meshCache[mesh]
-    if c and c.Parent then return c end
-    local ok, part = pcall(function()
-        return AssetS:CreateMeshPartAsync(mesh, Enum.CollisionFidelity.Box)
-    end)
-    if ok and typeof(part) == "MeshPart" then
-        S.meshCache[mesh] = part
-        return part
+local function clearKorbloxSide(char, side)
+    if not char then return end
+    local cm = char:FindFirstChild(meshNameFor(side))
+    if cm then pcall(function() cm:Destroy() end) end
+    local p = findKorbloxPart(char, side)
+    if p then pcall(function() p:Destroy() end) end
+    local upper, lower, foot = findLegPartsSide(char, side)
+    setHidden(upper, false)
+    setHidden(lower, false)
+    setHidden(foot, false)
+    local s = S.savedCharMesh[char]
+    if s and s[side] then
+        local d = s[side]
+        s[side] = nil
+        local m = Instance.new("CharacterMesh")
+        m.Name = "SleepKorbloxRestore"
+        m.BodyPart = bodyPartFor(side)
+        m.MeshId = d.mesh
+        m.OverlayTextureId = d.tex
+        m.Parent = char
     end
-    return nil
 end
 
 local function buildKorbloxLeg(char, side, upper, lower, foot)
@@ -742,19 +755,13 @@ local function buildKorbloxLeg(char, side, upper, lower, foot)
     local up = delta.Magnitude > 1e-3 and delta.Unit or Vector3.new(0, 1, 0)
     local mid = (a + b) / 2
     local w = math.clamp(math.max(upper.Size.X, upper.Size.Z) * 1.05, 0.3, 1.2)
-    local mesh = LEG_MESH[side] or LEG_MESH.Right
 
-    local part = getMeshPart(mesh)
-    if part then
-        pcall(function() part.MeshId = mesh end)
-        part.Name = partNameFor(side)
-    else
-        part = Instance.new("Part")
-        part.Name = partNameFor(side)
-        local sm = Instance.new("SpecialMesh", part)
-        sm.MeshType = Enum.MeshType.FileMesh
-        sm.MeshId = mesh
-    end
+    local part = Instance.new("Part")
+    part.Name = partNameFor(side)
+    local sm = Instance.new("SpecialMesh", part)
+    sm.MeshType = Enum.MeshType.FileMesh
+    sm.MeshId = "rbxassetid://" .. tostring(LEG_MESH[side])
+    sm.TextureId = "rbxassetid://" .. tostring(LEG_TEX[side])
     part.Size = Vector3.new(w, len, w)
     part.CFrame = CFrame.lookAt(mid, mid + upper.CFrame.RightVector, up)
     part.Anchored = false
@@ -762,6 +769,7 @@ local function buildKorbloxLeg(char, side, upper, lower, foot)
     part.CanQuery = false
     part.CanTouch = false
     part.CastShadow = true
+    part.Transparency = 0
     pcall(function() part.Massless = true end)
     part.TopSurface = Enum.SurfaceType.Smooth
     part.BottomSurface = Enum.SurfaceType.Smooth
@@ -777,25 +785,47 @@ local function buildKorbloxLeg(char, side, upper, lower, foot)
     setHidden(foot, true)
 end
 
-local function clearKorbloxSide(char, side)
-    if not char then return end
-    local p = findKorbloxPart(char, side)
-    if p then pcall(function() p:Destroy() end) end
-    local upper, lower, foot = findLegPartsSide(char, side)
-    setHidden(upper, false)
-    setHidden(lower, false)
-    setHidden(foot, false)
-end
-
 local function applyKorbloxSide(char, side, on)
     if not char then return end
     local hum = char:FindFirstChildOfClass("Humanoid")
     if not hum then return end
+
     if not on then
         clearKorbloxSide(char, side)
+        if S.charMode[char] then S.charMode[char][side] = nil end
+        if S.cmTries[char] then S.cmTries[char][side] = nil end
         return
     end
     if korbloxSideOk(char, side) then return end
+
+    S.charMode[char] = S.charMode[char] or {}
+    S.cmTries[char] = S.cmTries[char] or {}
+    local mode = S.charMode[char][side]
+
+    if hum.RigType == Enum.HumanoidRigType.R6 and mode ~= "weld" then
+        S.cmTries[char][side] = (S.cmTries[char][side] or 0) + 1
+        if S.cmTries[char][side] > 5 then
+            S.charMode[char][side] = "weld"
+            S.weldMode = true
+        else
+            for _, d in ipairs(char:GetChildren()) do
+                if d:IsA("CharacterMesh") and d.BodyPart == bodyPartFor(side) and not d.Name:match("^SleepKorblox") then
+                    S.savedCharMesh[char] = S.savedCharMesh[char] or {}
+                    S.savedCharMesh[char][side] = { mesh = d.MeshId, tex = d.OverlayTextureId }
+                    pcall(function() d:Destroy() end)
+                    break
+                end
+            end
+            local m = Instance.new("CharacterMesh")
+            m.Name = meshNameFor(side)
+            m.BodyPart = bodyPartFor(side)
+            m.MeshId = LEG_MESH[side]
+            m.OverlayTextureId = LEG_TEX[side]
+            m.Parent = char
+            return
+        end
+    end
+
     local upper, lower, foot = findLegPartsSide(char, side)
     if not upper then return end
     buildKorbloxLeg(char, side, upper, lower, foot)
@@ -832,11 +862,6 @@ local function cleanupParts(list)
                 end
             end
             if not alive then pcall(function() p:Destroy() end) end
-        end
-    end
-    if S.meshCache then
-        for k, v in pairs(S.meshCache) do
-            if not v.Parent then S.meshCache[k] = nil end
         end
     end
 end
@@ -1885,7 +1910,8 @@ local function watchChar(char)
     if S.watched[char] then return end
     S.watched[char] = true
 
-    S.meshCache = {}
+    S.cmTries[char] = nil
+    S.charMode[char] = nil
     S.airJumps = 0
     S.accMountAt = 0
     S.accState = S.accTemplate and "ready" or "idle"
@@ -1904,11 +1930,29 @@ local function watchChar(char)
     end
 
     track(char.DescendantAdded:Connect(function(d)
-        if d:IsA("BasePart") or d:IsA("Accessory") or d:IsA("Hat") or d:IsA("Decal") then
+        if d:IsA("BasePart") or d:IsA("Accessory") or d:IsA("Hat") or d:IsA("Decal") or d:IsA("CharacterMesh") then
             if d:IsA("BasePart") then
                 hookPart(d)
                 if CONFIG.noclip then pcall(noclipOne, d, true) end
             end
+            task.defer(enforce)
+        end
+    end))
+
+    track(char.ChildAdded:Connect(function(d)
+        if not d:IsA("CharacterMesh") then return end
+        local side
+        if d.BodyPart == Enum.BodyPart.RightLeg then side = "Right"
+        elseif d.BodyPart == Enum.BodyPart.LeftLeg then side = "Left"
+        else return end
+        if not legOn(side) then return end
+        if d.Name:match("^SleepKorblox") then return end
+        pcall(function() d:Destroy() end)
+        task.defer(enforce)
+    end))
+
+    track(char.ChildRemoved:Connect(function(d)
+        if d.Name:match("^SleepKorblox") then
             task.defer(enforce)
         end
     end))
@@ -2975,8 +3019,9 @@ local function build()
         local char = list[1]
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         print("[Sleep] риг:", hum and hum.RigType.Name or "нет")
-        print("[Sleep] CreateMeshPartAsync:", (S.meshCache and next(S.meshCache)) and "ок" or "недоступен")
-        print("[Sleep] korblox: правая", tostring(char and korbloxSideOk(char, "Right")), "левая", tostring(char and korbloxSideOk(char, "Left")))
+        print("[Sleep] weld-режим:", tostring(S.weldMode))
+        print("[Sleep] коробокс: правая", tostring(char and korbloxSideOk(char, "Right")), "левая", tostring(char and korbloxSideOk(char, "Left")))
+        print("[Sleep] режим ног:", tostring(char and S.charMode[char] and S.charMode[char].Right), tostring(char and S.charMode[char] and S.charMode[char].Left))
         print("[Sleep] аура:", tostring(S.auraOn), "стиль:", S.auraStyle, "цель:", S.auraChar and "есть" or "нет")
         print("[Sleep] аксессуар:", S.accCurrent, "| состояние:", S.accState, "| статус:", S.accLast, "| прозрачность:", S.accAlpha)
         print("[Sleep] аксессуар приварен:", tostring(S.accHandle ~= nil and S.accHandle:FindFirstChild("SleepAccWeld") ~= nil))
