@@ -1,5 +1,5 @@
 -- Sleepscript
-
+-- правки: видимый вывод ошибок, фикс forward-reference mountAcc, фикс setOpen, ожидание LP с таймаутом
 print("[Sleep] старт")
 
 local function showFatal(msg)
@@ -215,7 +215,7 @@ local function stealthGui(g)
     return pcall(function() g.Parent = game:GetService("CoreGui") end)
 end
 
--- единая жёсткая сварка: Part0 держит Part1 со смещением offset
+-- жёсткая сварка: part0 держит part1 со смещением offset
 local function weldTo(part0, part1, offset, name)
     if not part0 or not part1 then return nil end
     local w = part1:FindFirstChild(name)
@@ -494,7 +494,7 @@ local function loadAcc(id)
     return nil, table.concat(errs, " | ")
 end
 
-local mountAcc -- forward decl (важно: используется ниже в loadAccAsync)
+local mountAcc -- forward decl
 
 local function loadAccAsync(id)
     S.accGen = (S.accGen or 0) + 1
@@ -702,7 +702,7 @@ function mountAcc()
         w.Parent = S.accSubs[i]
     end
 
-    if #S.accSubs == 0 and handle:GetAttribute("SleepAccT") >= 0.99 then
+    if #S.accSubs == 0 and (handle:GetAttribute("SleepAccT") or 0) >= 0.99 then
         handle:SetAttribute("SleepAccT", 0)
     end
 
@@ -887,7 +887,6 @@ local function buildKorbloxLeg(char, side, upper, lower, foot)
     local mid = (a + b) / 2
     local w = math.clamp(math.max(upper.Size.X, upper.Size.Z) * 1.05, 0.2, 8)
 
-    -- левая нога: настоящий меш из ассета, иначе тот же меш с разворотом на 180
     local mesh, tex, flip
     if side == "Left" then
         local r = resolveLeft()
@@ -900,10 +899,24 @@ local function buildKorbloxLeg(char, side, upper, lower, foot)
         mesh, tex, flip = LEG_R_MESH, LEG_R_TEX, false
     end
 
-    local part = Instance.new("MeshPart")
+    local part
+    local okMesh, made = pcall(function()
+        local mp = Instance.new("MeshPart")
+        mp.MeshId = mesh
+        if tex and tex ~= "" then mp.TextureID = tex end
+        return mp
+    end)
+    if okMesh and made then
+        part = made
+    else
+        part = Instance.new("Part")
+        local sm = Instance.new("SpecialMesh", part)
+        sm.MeshType = Enum.MeshType.FileMesh
+        sm.MeshId = mesh
+        if tex and tex ~= "" then sm.TextureId = tex end
+    end
+
     part.Name = partNameFor(side)
-    part.MeshId = mesh
-    if tex and tex ~= "" then pcall(function() part.TextureID = tex end) end
     part.Size = Vector3.new(w, len, w)
 
     local dir = upper.CFrame.RightVector
@@ -939,7 +952,6 @@ local function applyKorbloxSide(char, side, on)
     end
     if korbloxSideOk(char, side) then return end
 
-    -- левая всегда частью: CharacterMesh не умеет её меш
     if side == "Left" then
         local upper, lower, foot = findLegPartsSide(char, side)
         if not upper then return end
@@ -988,7 +1000,7 @@ local function applyKorblox(char, on)
     end
 end
 
--- держим сварку к торсу живой и поправляем позицию, если её сорвало
+-- держим сварку ноги к торсу живой и поправляем позицию, если её сорвало
 local function syncLegs()
     if not S.partsFolder or not S.partsFolder.Parent then return end
     local kids = S.partsFolder:GetChildren()
@@ -2058,31 +2070,19 @@ local function enforce()
     if S.skyMode ~= "off" then pcall(syncSky) end
 end
 
-pcall(function()
-    RunS:BindToRenderStep("SleepEnforce", Enum.RenderPriority.Last.Value - 1, function(dt)
-        if S.accCurrent ~= 0 and hasAcc() then pcall(syncAccPose) end
-        pcall(syncLegs)
-        if CONFIG.force then
-            enforce()
-        else
-            S.enfAcc = S.enfAcc + dt
-            if S.enfAcc >= 0.1 then
-                S.enfAcc = 0
-                enforce()
-            end
-        end
-    end)
-    S.bound = true
-end)
-
-if not S.bound then
-    track(RunS.Heartbeat:Connect(function(dt)
-        if S.accCurrent ~= 0 and hasAcc() then pcall(syncAccPose) end
-        pcall(syncLegs)
+track(RunS.RenderStepped:Connect(function(dt)
+    if S.accCurrent ~= 0 and hasAcc() then pcall(syncAccPose) end
+    pcall(syncLegs)
+    if CONFIG.force then
+        pcall(enforce)
+    else
         S.enfAcc = S.enfAcc + dt
-        if S.enfAcc >= 0.1 then S.enfAcc = 0 enforce() end
-    end))
-end
+        if S.enfAcc >= 0.1 then
+            S.enfAcc = 0
+            pcall(enforce)
+        end
+    end
+end))
 
 -- ============================== слежение за персонажем ==============================
 
@@ -3210,13 +3210,13 @@ local function build()
         print("[Sleep] аура:", tostring(S.auraOn), "стиль:", S.auraStyle, "цель:", S.auraChar and "есть" or "нет")
         print("[Sleep] аксессуар:", S.accCurrent, "| состояние:", S.accState, "| статус:", S.accLast, "| прозрачность:", S.accAlpha)
         print("[Sleep] аксессуар сварка:", tostring(S.accHandle ~= nil and S.accHandle:FindFirstChild("SleepAccWeld") ~= nil), "| частей:", #S.accSubs)
-        print("[Sleep] нога сварка:", tostring((function()
-            if not S.partsFolder then return false end
+        local legWeld = false
+        if S.partsFolder then
             for _, p in ipairs(S.partsFolder:GetChildren()) do
-                if p:FindFirstChild("SleepKorbloxWeld") then return true end
+                if p:FindFirstChild("SleepKorbloxWeld") then legWeld = true break end
             end
-            return false
-        end)()))
+        end
+        print("[Sleep] нога сварка:", tostring(legWeld))
         print("[Sleep] защита:", tostring(S.protectParts), "здоровье:", tostring(S.godHealth))
         print("[Sleep] ноклип:", tostring(CONFIG.noclip), "частей:", #S.noclipSaved)
         print("[Sleep] частей в папке:", S.partsFolder and #S.partsFolder:GetChildren() or 0)
