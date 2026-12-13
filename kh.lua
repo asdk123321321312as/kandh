@@ -3,7 +3,7 @@ print("[Sleep] старт")
 
 local function showFatal(msg)
     pcall(function() warn("[Sleep] " .. tostring(msg)) end)
-    pcall(function() -- gbww
+    pcall(function()
         local plr = game:GetService("Players").LocalPlayer
         local parent = (gethui and gethui()) or (plr and plr:FindFirstChild("PlayerGui")) or game:GetService("CoreGui")
         local old = parent:FindFirstChild("SleepFatal")
@@ -100,19 +100,19 @@ local CONFIG = {
 local S = {
     accId = 0, accTpl = nil, accState = "idle", accNode = nil, accHandle = nil, accHead = nil,
     accAtt = nil, accOffset = nil, accSubs = {}, accAlpha = 0, accOffsetY = 0, accGen = 0,
-    accTry = 0, accCache = {}, accLast = "-",
+    accTry = 0, accCache = {},
     folder = nil, hidden = false,
-    noclipSaved = {}, noclipLock = false,
+    noclipSaved = {},
     auraOn = false, auraSize = 1, auraSpeed = 1, hue = 0, auraMode = "rainbow",
     auraTint = Color3.fromRGB(152, 132, 255), auraStyle = "ring", auraChar = nil, auraParts = nil,
     auraSpins = nil,
     skyMode = "off", skySaved = nil, ourSky = nil, skyFog = 600, skyStars = 0, skyTint = Color3.new(0, 0, 0),
     grade = nil, bright = 0, contrast = 0, gamma = 1,
-    hudOn = false, hudFrame = nil, hudFps = nil, hudPing = nil, hudPos = nil,
+    hudOn = false, hudFrame = nil, hudFps = nil, hudPing = nil,
     gui = nil, panel = nil, shell = nil, open = false, pages = {}, tabs = {}, active = nil,
     statusLabel = nil, statusToken = 0, setters = {},
     scan = {}, scanAt = 0, list = {}, seen = {},
-    lastJump = 0, airJumps = 0, fov = 70, fovW = false,
+    lastJump = 0, airJumps = 0, fov = 70, fovW = false, enfAcc = 0,
     watched = {}, lastChar = nil, hooked = {}, charMode = {}, cmTries = {}, savedMesh = {},
     sndOn = true, sndId = "rbxasset://sounds/electronicpingshort.wav", sndVol = 0.45, lastBind = 0,
     orig = {}, killedFx = {}, killedParts = {},
@@ -190,6 +190,11 @@ local SKIES = {
 if setthreadidentity then pcall(setthreadidentity, 7) end
 
 local function track(c) table.insert(genv().SleepConns, c) return c end
+
+local function tw(o, t, p) TweenS:Create(o, TweenInfo.new(t), p):Play() end
+local function twe(o, t, p, style, dir)
+    TweenS:Create(o, TweenInfo.new(t, style or Enum.EasingStyle.Quad, dir or Enum.EasingDirection.Out), p):Play()
+end
 
 local function stealth(g)
     local h = nil
@@ -602,7 +607,24 @@ end
 local LEG_LEFT = 139607673
 local LEG_R_MESH = "rbxassetid://101851696"
 local LEG_R_TEX = "rbxassetid://101851254"
+local LEG_MESH = { Right = 101851696 }
+local LEG_TEX = { Right = 101851254 }
 local LEG_RES = { done = false }
+
+-- масштаб меша на 1 студень, чтобы меш заполнял деталь
+local function unitScale(mesh, tex, sm, handle)
+    local per = Vector3.new(1, 0.5, 1)
+    if sm and handle and handle:IsA("BasePart") then
+        local sz = handle.Size
+        local sc = sm.Scale
+        per = Vector3.new(
+            sc.X / math.max(sz.X, 0.01),
+            sc.Y / math.max(sz.Y, 0.01),
+            sc.Z / math.max(sz.Z, 0.01))
+        if per.Y < 0.05 then per = Vector3.new(1, 0.5, 1) end
+    end
+    return per
+end
 
 local function resolveLeft()
     if LEG_RES.done then return LEG_RES end
@@ -614,12 +636,14 @@ local function resolveLeft()
             if sm and sm.MeshId:match("%d") then
                 LEG_RES.mesh = sm.MeshId
                 LEG_RES.tex = sm.TextureId
+                LEG_RES.per = unitScale(sm.MeshId, sm.TextureId, sm, sm.Parent)
                 return LEG_RES
             end
             local mp = o:FindFirstChildWhichIsA("MeshPart", true)
             if mp and mp.MeshId:match("%d") then
                 LEG_RES.mesh = mp.MeshId
                 LEG_RES.tex = mp.TextureID
+                LEG_RES.per = Vector3.new(1, 0.5, 1)
                 return LEG_RES
             end
         end
@@ -640,6 +664,11 @@ end
 local function bodyPart(side)
     if side == "Left" then return Enum.BodyPart.LeftLeg end
     return Enum.BodyPart.RightLeg
+end
+
+local function legOn(side)
+    if side == "Left" then return CONFIG.korbloxLeft end
+    return CONFIG.korbloxRight
 end
 
 local function legParts(char, side)
@@ -691,7 +720,8 @@ local function buildLeg(char, side, upper, lower, foot)
     local torso = torsoOf(char)
     if not torso then return end
 
-    local top = upper.CFrame * CFrame.new(0, upper.Size.Y / 2 + 0.3, 0)
+    local lift = side == "Left" and 0.6 or 0.3
+    local top = upper.CFrame * CFrame.new(0, upper.Size.Y / 2 + lift, 0)
     local bottom
     if foot then
         bottom = foot.CFrame * CFrame.new(0, -foot.Size.Y / 2, 0)
@@ -704,18 +734,21 @@ local function buildLeg(char, side, upper, lower, foot)
     local len = math.clamp(delta.Magnitude, 0.4, 40)
     local up = delta.Magnitude > 1e-3 and delta.Unit or Vector3.new(0, 1, 0)
     local mid = (top.Position + bottom.Position) / 2
-    local w = math.clamp(math.max(upper.Size.X, upper.Size.Z) * 1.05, 0.2, 8)
+    local w = math.clamp(math.max(upper.Size.X, upper.Size.Z) * 1.1, 0.2, 8)
 
-    local mesh, tex, flip
+    local mesh, tex, per, flip
     if side == "Left" then
         local r = resolveLeft()
         if r.mesh then
             mesh, tex, flip = r.mesh, r.tex, false
+            per = r.per or Vector3.new(1, 0.5, 1)
         else
             mesh, tex, flip = LEG_R_MESH, LEG_R_TEX, true
+            per = Vector3.new(1, 0.5, 1)
         end
     else
         mesh, tex, flip = LEG_R_MESH, LEG_R_TEX, false
+        per = Vector3.new(1, 0.5, 1)
     end
 
     local part = Instance.new("Part")
@@ -724,7 +757,9 @@ local function buildLeg(char, side, upper, lower, foot)
     sm.MeshType = Enum.MeshType.FileMesh
     sm.MeshId = mesh
     if tex and tex ~= "" then sm.TextureId = tex end
+    sm.Offset = Vector3.zero
     part.Size = Vector3.new(w, len, w)
+    sm.Scale = Vector3.new(per.X * w, per.Y * len, per.Z * w)
 
     local dir = upper.CFrame.RightVector
     if flip then dir = -dir end
@@ -745,42 +780,54 @@ local function buildLeg(char, side, upper, lower, foot)
 end
 
 local function applyLeg(char, side, on)
-    if not char or not char:FindFirstChildOfClass("Humanoid") then return end
+    if not char then return end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if not hum then return end
+
     if not on then
         clearLeg(char, side)
+        if S.charMode[char] then S.charMode[char][side] = nil end
+        if S.cmTries[char] then S.cmTries[char][side] = nil end
         return
     end
     if legOk(char, side) then return end
 
-    local upper, lower, foot = legParts(char, side)
-    if not upper then return end
+    if side == "Left" then
+        local upper, lower, foot = legParts(char, side)
+        if not upper then return end
+        buildLeg(char, side, upper, lower, foot)
+        return
+    end
 
-    if side == "Right" then
-        S.charMode[char] = S.charMode[char] or {}
-        S.cmTries[char] = S.cmTries[char] or {}
-        local hum = char:FindFirstChildOfClass("Humanoid")
-        if hum.RigType == Enum.HumanoidRigType.R6 and S.charMode[char][side] ~= "weld" then
-            S.cmTries[char][side] = (S.cmTries[char][side] or 0) + 1
-            if S.cmTries[char][side] <= 5 then
-                for _, d in ipairs(char:GetChildren()) do
-                    if d:IsA("CharacterMesh") and d.BodyPart == bodyPart(side) then
-                        S.savedMesh[char] = S.savedMesh[char] or {}
-                        S.savedMesh[char][side] = { mesh = d.MeshId, tex = d.OverlayTextureId }
-                        pcall(function() d:Destroy() end)
-                        break
-                    end
-                end
-                local m = Instance.new("CharacterMesh")
-                m.Name = legMeshName(side)
-                m.BodyPart = bodyPart(side)
-                m.MeshId = LEG_R_MESH
-                m.OverlayTextureId = LEG_R_TEX
-                m.Parent = char
-                return
-            end
+    S.charMode[char] = S.charMode[char] or {}
+    S.cmTries[char] = S.cmTries[char] or {}
+    local mode = S.charMode[char][side]
+
+    if hum.RigType == Enum.HumanoidRigType.R6 and mode ~= "weld" then
+        S.cmTries[char][side] = (S.cmTries[char][side] or 0) + 1
+        if S.cmTries[char][side] > 5 then
             S.charMode[char][side] = "weld"
+        else
+            for _, d in ipairs(char:GetChildren()) do
+                if d:IsA("CharacterMesh") and d.BodyPart == bodyPart(side) and not d.Name:match("^SleepKorblox") then
+                    S.savedMesh[char] = S.savedMesh[char] or {}
+                    S.savedMesh[char][side] = { mesh = d.MeshId, tex = d.OverlayTextureId }
+                    pcall(function() d:Destroy() end)
+                    break
+                end
+            end
+            local m = Instance.new("CharacterMesh")
+            m.Name = legMeshName(side)
+            m.BodyPart = bodyPart(side)
+            m.MeshId = LEG_MESH[side]
+            m.OverlayTextureId = LEG_TEX[side]
+            m.Parent = char
+            return
         end
     end
+
+    local upper, lower, foot = legParts(char, side)
+    if not upper then return end
     buildLeg(char, side, upper, lower, foot)
 end
 
@@ -1349,7 +1396,7 @@ track(RunS.RenderStepped:Connect(function(dt)
     if CONFIG.force then
         pcall(enforce)
     else
-        S.enfAcc = (S.enfAcc or 0) + dt
+        S.enfAcc = S.enfAcc + dt
         if S.enfAcc >= 0.1 then
             S.enfAcc = 0
             pcall(enforce)
@@ -1417,15 +1464,33 @@ end))
 
 -- ============================== МЕНЮ ==============================
 
-local function tw(o, t, p) TweenS:Create(o, TweenInfo.new(t), p):Play() end
+local function ripple(parent)
+    local r = Instance.new("Frame")
+    r.Size = UDim2.fromOffset(6, 6)
+    r.Position = UDim2.new(0.5, -3, 0.5, -3)
+    r.BackgroundColor3 = ACCENT
+    r.BackgroundTransparency = 0.65
+    r.BorderSizePixel = 0
+    r.ZIndex = 6
+    r.Parent = parent
+    Instance.new("UICorner", r).CornerRadius = UDim.new(1, 0)
+    TweenS:Create(r, TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+        Size = UDim2.fromOffset(240, 240),
+        Position = UDim2.new(0.5, -120, 0.5, -120),
+        BackgroundTransparency = 1,
+    }):Play()
+    task.delay(0.55, function() pcall(function() r:Destroy() end) end)
+end
 
 local function status(text, color)
     if not S.statusLabel then return end
     S.statusToken = S.statusToken + 1
+    local token = S.statusToken
     S.statusLabel.Text = text
     S.statusLabel.TextColor3 = color or ACCENT
-    S.statusLabel.TextTransparency = 0
-    local token = S.statusToken
+    S.statusLabel.Position = UDim2.fromOffset(6, 2)
+    tw(S.statusLabel, 0.12, { TextTransparency = 0 })
+    twe(S.statusLabel, 0.22, { Position = UDim2.fromOffset(6, 0) })
     task.delay(2, function()
         if S.statusToken == token then tw(S.statusLabel, 0.5, { TextTransparency = 1 }) end
     end)
@@ -1448,8 +1513,10 @@ local function row(text, def, cb)
     r.Size = UDim2.new(1, -8, 0, 28)
     r.BackgroundColor3 = ROW
     r.BorderSizePixel = 0
+    r.ClipsDescendants = true
     r.Parent = S.panel
     Instance.new("UICorner", r).CornerRadius = UDim.new(0, 8)
+    local sc = Instance.new("UIScale", r)
 
     local l = Instance.new("TextLabel")
     l.Size = UDim2.new(1, -56, 1, 0)
@@ -1486,14 +1553,27 @@ local function row(text, def, cb)
 
     local state = def
     local function paint(v)
-        sw.BackgroundColor3 = v and ACCENT or OFF
-        kn.Position = v and UDim2.fromOffset(18, 3) or UDim2.fromOffset(3, 3)
+        tw(sw, 0.16, { BackgroundColor3 = v and ACCENT or OFF })
+        twe(kn, 0.2, { Position = v and UDim2.fromOffset(18, 3) or UDim2.fromOffset(3, 3) }, Enum.EasingStyle.Back)
     end
 
     b.MouseButton1Click:Connect(function()
         state = not state
         paint(state)
         task.spawn(function() pcall(cb, state) end)
+    end)
+    b.MouseButton1Down:Connect(function()
+        ripple(r)
+        twe(sc, 0.09, { Scale = 0.985 })
+    end)
+    b.MouseButton1Up:Connect(function() twe(sc, 0.16, { Scale = 1.015 }) end)
+    b.MouseEnter:Connect(function()
+        tw(r, 0.14, { BackgroundColor3 = ROW:Lerp(Color3.new(1, 1, 1), 0.08) })
+        twe(sc, 0.16, { Scale = 1.015 })
+    end)
+    b.MouseLeave:Connect(function()
+        tw(r, 0.16, { BackgroundColor3 = ROW })
+        twe(sc, 0.16, { Scale = 1 })
     end)
 
     return function(v)
@@ -1508,8 +1588,10 @@ local function btn(text, cb, accent)
     r.Size = UDim2.new(1, -8, 0, 26)
     r.BackgroundColor3 = ROW
     r.BorderSizePixel = 0
+    r.ClipsDescendants = true
     r.Parent = S.panel
     Instance.new("UICorner", r).CornerRadius = UDim.new(0, 8)
+    local sc = Instance.new("UIScale", r)
 
     local l = Instance.new("TextLabel")
     l.Size = UDim2.fromScale(1, 1)
@@ -1525,7 +1607,24 @@ local function btn(text, cb, accent)
     b.BackgroundTransparency = 1
     b.Text = ""
     b.Parent = r
-    b.MouseButton1Click:Connect(function() task.spawn(function() pcall(cb) end) end)
+    b.MouseButton1Click:Connect(function()
+        tw(l, 0.1, { TextColor3 = OKC })
+        task.delay(0.25, function() tw(l, 0.2, { TextColor3 = accent and ACCENT or TEXT }) end)
+        task.spawn(function() pcall(cb) end)
+    end)
+    b.MouseButton1Down:Connect(function()
+        ripple(r)
+        twe(sc, 0.09, { Scale = 0.985 })
+    end)
+    b.MouseButton1Up:Connect(function() twe(sc, 0.16, { Scale = 1.015 }) end)
+    b.MouseEnter:Connect(function()
+        tw(r, 0.14, { BackgroundColor3 = ROW:Lerp(Color3.new(1, 1, 1), 0.08) })
+        twe(sc, 0.16, { Scale = 1.015 })
+    end)
+    b.MouseLeave:Connect(function()
+        tw(r, 0.16, { BackgroundColor3 = ROW })
+        twe(sc, 0.16, { Scale = 1 })
+    end)
 end
 
 local function chip(parent, text, cb, color)
@@ -1533,23 +1632,40 @@ local function chip(parent, text, cb, color)
     b.BackgroundColor3 = ROW
     b.BorderSizePixel = 0
     b.AutoButtonColor = false
+    b.ClipsDescendants = true
     b.Font = Enum.Font.GothamBold
     b.TextSize = 9
     b.TextColor3 = TEXT
     b.Text = text
     b.Parent = parent
     Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
+    local sc = Instance.new("UIScale", b)
     if typeof(color) == "Color3" then
         local dot = Instance.new("Frame")
         dot.Size = UDim2.fromOffset(7, 7)
         dot.Position = UDim2.new(0, 4, 0.5, -3)
         dot.BackgroundColor3 = color
         dot.BorderSizePixel = 0
+        dot.ZIndex = 2
         dot.Parent = b
         Instance.new("UICorner", dot).CornerRadius = UDim.new(1, 0)
         b.Text = "   " .. text
     end
-    b.MouseButton1Click:Connect(function() task.spawn(function() pcall(cb) end) end)
+    b.MouseButton1Click:Connect(function()
+        tw(b, 0.1, { BackgroundColor3 = ACCENT, TextColor3 = BG })
+        task.delay(0.22, function() tw(b, 0.24, { BackgroundColor3 = ROW, TextColor3 = TEXT }) end)
+        task.spawn(function() pcall(cb) end)
+    end)
+    b.MouseButton1Down:Connect(function() twe(sc, 0.09, { Scale = 0.94 }) end)
+    b.MouseButton1Up:Connect(function() twe(sc, 0.16, { Scale = 1.04 }) end)
+    b.MouseEnter:Connect(function()
+        tw(b, 0.14, { BackgroundColor3 = ROW:Lerp(Color3.new(1, 1, 1), 0.1) })
+        twe(sc, 0.16, { Scale = 1.04 })
+    end)
+    b.MouseLeave:Connect(function()
+        tw(b, 0.16, { BackgroundColor3 = ROW })
+        twe(sc, 0.16, { Scale = 1 })
+    end)
 end
 
 local function grid(rows, cols)
@@ -1642,15 +1758,42 @@ local function setOpen(force)
     else
         S.open = force
     end
-    S.shell.Visible = S.open
+    if S.open then
+        S.shell.Visible = true
+        S.shell.Size = UDim2.fromOffset(462, 330)
+        S.shell.BackgroundTransparency = 1
+        TweenS:Create(S.shell, TweenInfo.new(0.28, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+            BackgroundTransparency = 0.05,
+            Size = UDim2.fromOffset(500, 360),
+        }):Play()
+    else
+        TweenS:Create(S.shell, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+            BackgroundTransparency = 1,
+            Size = UDim2.fromOffset(474, 340),
+        }):Play()
+        task.delay(0.17, function()
+            if not S.open and S.shell then S.shell.Visible = false end
+        end)
+    end
 end
 
 local function setTab(id)
     S.active = id
-    for k, p in pairs(S.pages) do p.Visible = (k == id) end
+    for k, p in pairs(S.pages) do
+        if k == id then
+            p.Visible = true
+            p.Position = UDim2.fromOffset(4, 66)
+            twe(p, 0.16, { Position = UDim2.fromOffset(4, 62) })
+        else
+            p.Visible = false
+        end
+    end
     for k, b in pairs(S.tabs) do
-        b.BackgroundColor3 = (k == id) and ACCENT or ROW
-        b.TextColor3 = (k == id) and BG or SUB
+        if k == id then
+            tw(b, 0.16, { BackgroundColor3 = ACCENT, TextColor3 = BG })
+        else
+            tw(b, 0.16, { BackgroundColor3 = ROW, TextColor3 = SUB })
+        end
     end
 end
 
@@ -1708,12 +1851,7 @@ local function buildHud()
             f.Position = UDim2.fromOffset(pos.X.Offset + d.X, pos.Y.Offset + d.Y)
         end
     end))
-    track(UIS.InputEnded:Connect(function(i)
-        if drag and (i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch) then
-            drag = false
-            S.hudPos = f.Position
-        end
-    end))
+    track(UIS.InputEnded:Connect(function() drag = false end))
 end
 
 task.spawn(function()
@@ -1766,9 +1904,20 @@ local function build()
     S.shell = shell
     Instance.new("UICorner", shell).CornerRadius = UDim.new(0, 14)
 
+    local bg = Instance.new("UIGradient")
+    bg.Color = ColorSequence.new(Color3.fromRGB(22, 20, 32), Color3.fromRGB(9, 9, 12))
+    bg.Rotation = 90
+    bg.Parent = shell
+
     local st = Instance.new("UIStroke", shell)
     st.Transparency = 0.3
-    st.Color = ACCENT
+    local stg = Instance.new("UIGradient")
+    stg.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, ACCENT),
+        ColorSequenceKeypoint.new(0.5, STROKE),
+        ColorSequenceKeypoint.new(1, ACCENT2),
+    })
+    stg.Parent = st
 
     local title = Instance.new("TextLabel")
     title.Size = UDim2.new(1, -80, 0, 16)
@@ -1786,6 +1935,7 @@ local function build()
     close.Position = UDim2.new(1, -30, 0, 10)
     close.BackgroundColor3 = ROW
     close.BorderSizePixel = 0
+    close.AutoButtonColor = false
     close.Font = Enum.Font.GothamBold
     close.TextSize = 12
     close.TextColor3 = SUB
@@ -1793,6 +1943,8 @@ local function build()
     close.Parent = shell
     Instance.new("UICorner", close).CornerRadius = UDim.new(0, 6)
     close.MouseButton1Click:Connect(function() setOpen(false) end)
+    close.MouseEnter:Connect(function() tw(close, 0.14, { BackgroundColor3 = ACCENT, TextColor3 = BG }) end)
+    close.MouseLeave:Connect(function() tw(close, 0.14, { BackgroundColor3 = ROW, TextColor3 = SUB }) end)
 
     local bar = Instance.new("Frame")
     bar.Size = UDim2.new(1, -8, 0, 22)
@@ -1815,8 +1967,17 @@ local function build()
         b.Text = t[2]
         b.Parent = bar
         Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
+        local bsc = Instance.new("UIScale", b)
         S.tabs[t[1]] = b
         b.MouseButton1Click:Connect(function() setTab(t[1]) end)
+        b.MouseEnter:Connect(function()
+            twe(bsc, 0.16, { Scale = 1.07 })
+            if S.active ~= t[1] then tw(b, 0.14, { TextColor3 = TEXT }) end
+        end)
+        b.MouseLeave:Connect(function()
+            twe(bsc, 0.16, { Scale = 1 })
+            if S.active ~= t[1] then tw(b, 0.14, { TextColor3 = SUB }) end
+        end)
 
         local p = Instance.new("ScrollingFrame")
         p.Size = UDim2.new(1, -8, 1, -84)
@@ -1825,6 +1986,7 @@ local function build()
         p.BorderSizePixel = 0
         p.ScrollBarThickness = 2
         p.ScrollBarImageColor3 = ACCENT
+        p.ScrollBarImageTransparency = 0.35
         p.CanvasSize = UDim2.new()
         p.AutomaticCanvasSize = Enum.AutomaticSize.Y
         p.Visible = false
@@ -2092,12 +2254,11 @@ local function build()
         local c = list[1]
         local hum = c and c:FindFirstChildOfClass("Humanoid")
         print("[Sleep] риг:", hum and hum.RigType.Name or "нет")
-        print("[Sleep] левый меш:", LEG_RES.mesh or "фолбэк", "| текстура:", LEG_RES.tex or "нет")
+        print("[Sleep] левый меш:", LEG_RES.mesh or "фолбэк", "| масштаб:", tostring(LEG_RES.per))
         print("[Sleep] ноги: правая", tostring(c and legOk(c, "Right")), "левая", tostring(c and legOk(c, "Left")))
         print("[Sleep] аксессуар:", S.accId, S.accState, "| сварка:",
             tostring(S.accHandle ~= nil and S.accHandle:FindFirstChild("SleepAccWeld") ~= nil))
         print("[Sleep] частей в папке:", S.folder and #S.folder:GetChildren() or 0)
-        print("[Sleep] аура:", tostring(S.auraOn), "| ноклип:", tostring(CONFIG.noclip))
         status("диагностика в консоли")
     end)
 
