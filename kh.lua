@@ -129,7 +129,7 @@ local S = {
     statusLabel = nil, statusToken = 0,
 
     setHeadless = nil, setKorR = nil, setKorL = nil, setForce = nil, setBoost = nil, setInf = nil,
-    setAura = nil, setNoClip = nil, setHudRow = nil, setSoundRow = nil,
+    setAura = nil, setNoClip = nil, setHudRow = nil, setSoundRow = nil, setAccAlpha = nil,
 
     scanCache = {}, scanAt = 0, tmpList = {}, tmpSeen = {},
 
@@ -527,10 +527,7 @@ local function accAlphaApply(inst)
     local a = S.accAlpha or 0
     for _, p in ipairs(accPartsOf(inst)) do
         local orig = p:GetAttribute("SleepAccT")
-        if orig == nil then
-            orig = p.Transparency
-            pcall(function() p:SetAttribute("SleepAccT", orig) end)
-        end
+        if orig == nil then orig = 0 end
         pcall(function() p.Transparency = math.max(orig, a) end)
     end
 end
@@ -646,8 +643,8 @@ function mountAcc()
     handle.Name = "Handle"
     handle.Archivable = true
     handle:SetAttribute(S.accAttr, true)
+    handle:SetAttribute("SleepAccT", handle.Transparency)
     prepPart(handle)
-    handle.Transparency = 0
     handle.Parent = node
 
     table.clear(S.accSubs)
@@ -656,6 +653,7 @@ function mountAcc()
             local c = d:Clone()
             c.Archivable = true
             c:SetAttribute(S.accAttr, true)
+            c:SetAttribute("SleepAccT", c.Transparency)
             prepPart(c)
             c:SetAttribute("SleepRel", handle.CFrame:Inverse() * c.CFrame)
             c.Parent = node
@@ -665,9 +663,8 @@ function mountAcc()
 
     stripJoints(node)
 
-    if #S.accSubs == 0 then
-        local biggest = math.max(handle.Size.X, handle.Size.Y, handle.Size.Z)
-        if biggest < 0.25 then handle.Size = handle.Size * (0.6 / math.max(biggest, 0.01)) end
+    if #S.accSubs == 0 and handle:GetAttribute("SleepAccT") >= 0.99 then
+        handle:SetAttribute("SleepAccT", 0)
     end
 
     local att = hatAttachment(handle)
@@ -696,6 +693,8 @@ local function setAcc(id)
         S.accLast = "снято"
         return
     end
+    S.accAlpha = 0
+    if S.setAccAlpha then pcall(S.setAccAlpha, 0) end
     S.accState = "idle"
     loadAccAsync(id)
 end
@@ -826,22 +825,23 @@ local function clearKorbloxSide(char, side)
     end
 end
 
+-- Меш-деталь: размер задаёт сама деталь, меш растягивается на всю ногу
 local function buildKorbloxLeg(char, side, upper, lower, foot)
-    local top = upper.CFrame * CFrame.new(0, upper.Size.Y / 2, 0)
+    local top = upper.CFrame * CFrame.new(0, upper.Size.Y / 2 + 0.06, 0)
     local bottom
     if foot and foot:IsA("BasePart") then
-        bottom = foot.CFrame * CFrame.new(0, -foot.Size.Y / 2, 0)
+        bottom = foot.CFrame * CFrame.new(0, -foot.Size.Y / 2 - 0.06, 0)
     elseif lower and lower:IsA("BasePart") then
-        bottom = lower.CFrame * CFrame.new(0, -lower.Size.Y / 2, 0)
+        bottom = lower.CFrame * CFrame.new(0, -lower.Size.Y / 2 - 0.06, 0)
     else
-        bottom = upper.CFrame * CFrame.new(0, -upper.Size.Y / 2, 0)
+        bottom = upper.CFrame * CFrame.new(0, -upper.Size.Y / 2 - 0.06, 0)
     end
     local a, b = top.Position, bottom.Position
     local delta = a - b
-    local len = math.clamp(delta.Magnitude, 0.5, 40)
+    local len = math.clamp(delta.Magnitude, 0.4, 40)
     local up = delta.Magnitude > 1e-3 and delta.Unit or Vector3.new(0, 1, 0)
     local mid = (a + b) / 2
-    local w = math.clamp(math.max(upper.Size.X, upper.Size.Z) * 1.1, 0.3, 8)
+    local w = math.clamp(math.max(upper.Size.X, upper.Size.Z) * 1.1, 0.2, 8)
 
     -- левая нога: настоящий меш из ассета, иначе тот же меш с разворотом на 180
     local mesh, tex, flip
@@ -856,12 +856,10 @@ local function buildKorbloxLeg(char, side, upper, lower, foot)
         mesh, tex, flip = LEG_R_MESH, LEG_R_TEX, false
     end
 
-    local part = Instance.new("Part")
+    local part = Instance.new("MeshPart")
     part.Name = partNameFor(side)
-    local sm = Instance.new("SpecialMesh", part)
-    sm.MeshType = Enum.MeshType.FileMesh
-    sm.MeshId = mesh
-    if tex and tex ~= "" then sm.TextureId = tex end
+    part.MeshId = mesh
+    if tex and tex ~= "" then pcall(function() part.TextureID = tex end) end
     part.Size = Vector3.new(w, len, w)
 
     local dir = upper.CFrame.RightVector
@@ -951,9 +949,9 @@ end
 
 local function syncLegs()
     if not S.partsFolder or not S.partsFolder.Parent then return end
-    local char = LP.Character
     local kids = S.partsFolder:GetChildren()
     if #kids == 0 then return end
+    local char = LP.Character
     if not char then char = myChar() end
     if not char then return end
     for i = 1, #kids do
@@ -2974,7 +2972,7 @@ local function build()
         S.accOffsetY = v
         if S.accCurrent ~= 0 then reAcc() end
     end, 0.05)
-    slider("Прозрачность", 0, 1, S.accAlpha, function(v)
+    S.setAccAlpha = slider("Прозрачность", 0, 1, S.accAlpha, function(v)
         S.accAlpha = v
         applyAccAlpha()
     end, 0.05, function(v) return tostring(math.floor(v * 100 + 0.5)) .. "%" end)
