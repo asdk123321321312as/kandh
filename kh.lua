@@ -627,7 +627,7 @@ local function unitScale(mesh, tex, sm, handle)
     return per
 end
 
--- тянем сам Handle шляпы со всеми размерами, Scale и Offset
+-- достаём меш, его Size, Scale и Offset из ассета
 local function resolveLeft()
     if LEG_RES.done then return LEG_RES end
     LEG_RES.done = true
@@ -645,11 +645,13 @@ local function resolveLeft()
         if h then break end
     end
     if not h then return LEG_RES end
-    LEG_RES.handle = h
+    LEG_RES.base = h.Size
     local sm = h:FindFirstChildWhichIsA("SpecialMesh")
     if sm then
         LEG_RES.mesh = sm.MeshId
         LEG_RES.tex = sm.TextureId
+        LEG_RES.sc = sm.Scale
+        LEG_RES.off = sm.Offset
     end
     return LEG_RES
 end
@@ -782,73 +784,71 @@ local function buildLeg(char, side, upper, lower, foot)
     setHidden(foot, true)
 end
 
--- левая нога: клон Handle шляпы как есть, посадка по креплению на голове
+-- левая нога: геометрия меша укладывается от крепления на голове до стопы
 local function buildLeft(char, upper, lower, foot)
     local torso = torsoOf(char)
     local head = headPartOf(char)
     if not torso or not head then return end
 
     local r = resolveLeft()
-    local part, rel
-
-    if r.handle then
-        part = r.handle:Clone()
-        part.Name = legName("Left")
-        for _, d in ipairs(part:GetDescendants()) do
-            if d:IsA("JointInstance") or d:IsA("WeldConstraint") then pcall(function() d:Destroy() end) end
-        end
-        local hatt = handleAttOf(part)
-        local ha = headAttOf(head)
-        local base
-        if ha then
-            base = ha.CFrame
-        else
-            base = head.CFrame * CFrame.new(0, head.Size.Y / 2 - 0.05, 0)
-        end
-        local world = hatt and (base * hatt.CFrame:Inverse()) or base
-        rel = torso.CFrame:Inverse() * world
-        part.CFrame = world
-    else
-        local base = Vector3.new(0.42, 2, 0.42)
-        local top = upper.CFrame * CFrame.new(0, upper.Size.Y / 2 + 0.55, 0)
-        local bottom
-        if foot then
-            bottom = foot.CFrame * CFrame.new(0, -foot.Size.Y / 2, 0)
-        elseif lower then
-            bottom = lower.CFrame * CFrame.new(0, -lower.Size.Y / 2, 0)
-        else
-            bottom = upper.CFrame * CFrame.new(0, -upper.Size.Y / 2, 0)
-        end
-        local full = math.clamp((bottom.Position - top.Position).Magnitude, 0.5, 40)
-        local len = math.clamp(full * 0.66, 0.4, 30)
-        local down = (bottom.Position - top.Position)
-        down = down.Magnitude > 1e-3 and down.Unit or Vector3.new(0, -1, 0)
-        local axis = (down + (-torso.CFrame.RightVector) * 0.22)
-        axis = axis.Magnitude > 1e-3 and axis.Unit or Vector3.new(0, -1, 0)
-        local mid = top.Position + axis * (len / 2)
-
-        part = Instance.new("Part")
-        part.Name = legName("Left")
-        local sm = Instance.new("SpecialMesh", part)
-        sm.MeshType = Enum.MeshType.FileMesh
-        sm.MeshId = r.mesh or LEG_LEFT_MESH
-        local tex = r.tex or LEG_R_TEX
-        if tex and tex ~= "" then sm.TextureId = tex end
-        sm.Offset = Vector3.zero
-        part.Size = base
-        sm.Scale = Vector3.new(1, len / base.Y, 1)
-        part.CFrame = CFrame.lookAt(mid, mid + torso.CFrame.LookVector, -axis)
-        rel = torso.CFrame:Inverse() * part.CFrame
+    local mesh = r.mesh or LEG_LEFT_MESH
+    local tex = r.tex or LEG_R_TEX
+    local base = r.base or Vector3.new(0.5, 2, 0.5)
+    local sc = r.sc or Vector3.new(1, 1, 1)
+    local off = r.off or Vector3.zero
+    if base.Y * sc.Y < 0.05 then
+        base, sc, off = Vector3.new(0.5, 2, 0.5), Vector3.new(1, 1, 1), Vector3.zero
     end
+
+    local anchor
+    local ha = headAttOf(head)
+    if ha then
+        anchor = ha.CFrame.Position
+    else
+        anchor = (head.CFrame * CFrame.new(0, head.Size.Y / 2 - 0.05, 0)).Position
+    end
+
+    local bottom
+    if foot then
+        bottom = foot.CFrame * CFrame.new(0, -foot.Size.Y / 2, 0)
+    elseif lower then
+        bottom = lower.CFrame * CFrame.new(0, -lower.Size.Y / 2, 0)
+    else
+        bottom = upper.CFrame * CFrame.new(0, -upper.Size.Y / 2, 0)
+    end
+
+    local dir = bottom.Position - anchor
+    dir = dir.Magnitude > 1e-3 and dir.Unit or Vector3.new(0, -1, 0)
+    local span = math.clamp(dir.Magnitude > 0 and (bottom.Position - anchor).Magnitude or 3, 1, 20)
+
+    local axis = (dir + (-torso.CFrame.RightVector) * 0.12)
+    axis = axis.Magnitude > 1e-3 and axis.Unit or Vector3.new(0, -1, 0)
+    local up = -axis
+
+    local k = span / (base.Y * sc.Y)
+    local topLocal = off.Y + (base.Y * sc.Y * k) / 2
+    local origin = anchor + axis * topLocal
+
+    local part = Instance.new("Part")
+    part.Name = legName("Left")
+    part.Transparency = 0
+    part.Size = base
+    local sm = Instance.new("SpecialMesh", part)
+    sm.MeshType = Enum.MeshType.FileMesh
+    sm.MeshId = mesh
+    if tex and tex ~= "" then sm.TextureId = tex end
+    sm.Offset = off
+    sm.Scale = sc * k
+    part.CFrame = CFrame.lookAt(origin, origin + torso.CFrame.LookVector, up)
 
     prep(part)
     part.TopSurface = Enum.SurfaceType.Smooth
     part.BottomSurface = Enum.SurfaceType.Smooth
     part:SetAttribute("SleepLeg", true)
-    part:SetAttribute("SleepRel", rel)
+    part:SetAttribute("SleepRel", torso.CFrame:Inverse() * part.CFrame)
     part.Parent = folder()
 
-    weldTo(torso, part, rel, "SleepKorbloxWeld")
+    weldTo(torso, part, part:GetAttribute("SleepRel"), "SleepKorbloxWeld")
 
     setHidden(upper, true)
     setHidden(lower, true)
@@ -2330,8 +2330,8 @@ local function build()
         local c = list[1]
         local hum = c and c:FindFirstChildOfClass("Humanoid")
         print("[Sleep] риг:", hum and hum.RigType.Name or "нет")
-        print("[Sleep] левый ассет:", LEG_RES.handle and "handle получен" or "фолбэк",
-            "| меш:", tostring(LEG_RES.mesh))
+        print("[Sleep] левый ассет:", LEG_RES.base and "меш получен" or "фолбэк",
+            "| size:", tostring(LEG_RES.base), "| scale:", tostring(LEG_RES.sc))
         print("[Sleep] ноги: правая", tostring(c and legOk(c, "Right")), "левая", tostring(c and legOk(c, "Left")))
         print("[Sleep] аксессуар:", S.accId, S.accState, "| сварка:",
             tostring(S.accHandle ~= nil and S.accHandle:FindFirstChild("SleepAccWeld") ~= nil))
