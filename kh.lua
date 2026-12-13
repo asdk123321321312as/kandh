@@ -2,8 +2,8 @@
 print("[Sleep] старт")
 
 local function showFatal(msg)
-    pcall(function() warn("[Sleep] " .. tostring(msg)) end) -- пизда
-    pcall(function()
+    pcall(function() warn("[Sleep] " .. tostring(msg)) end)
+    pcall(function() -- gbww
         local plr = game:GetService("Players").LocalPlayer
         local parent = (gethui and gethui()) or (plr and plr:FindFirstChild("PlayerGui")) or game:GetService("CoreGui")
         local old = parent:FindFirstChild("SleepFatal")
@@ -105,6 +105,7 @@ local S = {
     noclipSaved = {}, noclipLock = false,
     auraOn = false, auraSize = 1, auraSpeed = 1, hue = 0, auraMode = "rainbow",
     auraTint = Color3.fromRGB(152, 132, 255), auraStyle = "ring", auraChar = nil, auraParts = nil,
+    auraSpins = nil,
     skyMode = "off", skySaved = nil, ourSky = nil, skyFog = 600, skyStars = 0, skyTint = Color3.new(0, 0, 0),
     grade = nil, bright = 0, contrast = 0, gamma = 1,
     hudOn = false, hudFrame = nil, hudFps = nil, hudPing = nil, hudPos = nil,
@@ -219,7 +220,6 @@ local function torsoOf(char)
         or char:FindFirstChild("LowerTorso") or char:FindFirstChild("HumanoidRootPart")
 end
 
--- звук
 local function normId(id)
     if not id then return nil end
     id = tostring(id):gsub("%s", "")
@@ -244,7 +244,6 @@ local function bindSound()
     task.delay(4, function() pcall(function() s:Destroy() end) end)
 end
 
--- поиск
 local function addModel(out, seen, m)
     if not m or seen[m] or not m:IsA("Model") then return end
     if not m:FindFirstChildOfClass("Humanoid") or not m:FindFirstChild("Head") then return end
@@ -282,7 +281,6 @@ local function myChar()
     return nil
 end
 
--- скрытие
 local function hookPart(p)
     if S.hooked[p] then return end
     S.hooked[p] = true
@@ -326,8 +324,7 @@ end
 
 local function applyHeadless(char, on)
     if not char then return end
-    local parts = headParts(char)
-    for _, p in ipairs(parts) do
+    for _, p in ipairs(headParts(char)) do
         hookPart(p)
         setHidden(p, on)
         for _, d in ipairs(p:GetDescendants()) do
@@ -336,7 +333,6 @@ local function applyHeadless(char, on)
     end
 end
 
--- папка
 local function folder()
     if S.folder and S.folder.Parent then return S.folder end
     local f = WS:FindFirstChild("SleepParts")
@@ -646,11 +642,6 @@ local function bodyPart(side)
     return Enum.BodyPart.RightLeg
 end
 
-local function legOn(side)
-    if side == "Left" then return CONFIG.korbloxLeft end
-    return CONFIG.korbloxRight
-end
-
 local function legParts(char, side)
     local upper = char:FindFirstChild(side .. "UpperLeg") or char:FindFirstChild(side .. " Leg")
         or char:FindFirstChild(side .. "Leg")
@@ -696,7 +687,6 @@ local function clearLeg(char, side)
     end
 end
 
--- нога: чуть поднята вверх и приварена к туловищу
 local function buildLeg(char, side, upper, lower, foot)
     local torso = torsoOf(char)
     if not torso then return end
@@ -934,7 +924,7 @@ local function clearAura()
     if S.auraParts then
         for _, o in ipairs(S.auraParts) do pcall(function() o:Destroy() end) end
     end
-    S.auraChar, S.auraParts = nil, nil
+    S.auraChar, S.auraParts, S.auraSpins = nil, nil, nil
 end
 
 local function applyAura(char, on)
@@ -1488,11 +1478,11 @@ local function row(text, def, cb)
     kn.Parent = sw
     Instance.new("UICorner", kn).CornerRadius = UDim.new(1, 0)
 
-    local btn = Instance.new("TextButton")
-    btn.Size = UDim2.fromScale(1, 1)
-    btn.BackgroundTransparency = 1
-    btn.Text = ""
-    btn.Parent = r
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.fromScale(1, 1)
+    b.BackgroundTransparency = 1
+    b.Text = ""
+    b.Parent = r
 
     local state = def
     local function paint(v)
@@ -1500,7 +1490,7 @@ local function row(text, def, cb)
         kn.Position = v and UDim2.fromOffset(18, 3) or UDim2.fromOffset(3, 3)
     end
 
-    btn.MouseButton1Click:Connect(function()
+    b.MouseButton1Click:Connect(function()
         state = not state
         paint(state)
         task.spawn(function() pcall(cb, state) end)
@@ -1549,7 +1539,7 @@ local function chip(parent, text, cb, color)
     b.Text = text
     b.Parent = parent
     Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
-    if color then
+    if typeof(color) == "Color3" then
         local dot = Instance.new("Frame")
         dot.Size = UDim2.fromOffset(7, 7)
         dot.Position = UDim2.new(0, 4, 0.5, -3)
@@ -1647,13 +1637,12 @@ end
 
 local function setOpen(force)
     if not S.shell then return end
-    S.open = force == nil and not S.open or (force == true)
-    if S.open then
-        S.shell.Visible = true
-        S.shell.Size = UDim2.fromOffset(500, 360)
+    if force == nil then
+        S.open = not S.open
     else
-        S.shell.Visible = false
+        S.open = force
     end
+    S.shell.Visible = S.open
 end
 
 local function setTab(id)
@@ -1857,7 +1846,6 @@ local function build()
     S.statusLabel.Text = ""
     S.statusLabel.Parent = shell
 
-    -- ВНЕШКА
     S.panel = S.pages.look
     head("ВНЕШКА")
     S.setters.headless = row("Headless", CONFIG.headless, function(v)
@@ -1881,29 +1869,29 @@ local function build()
         status(v and "фиксация: жёсткая" or "фиксация: мягкая")
     end)
 
-    -- АУРА
     S.panel = S.pages.aura
     head("ЦВЕТ")
     local cg = grid(4, 4)
     for _, c in ipairs(COLORS) do
+        local tint = typeof(c[2]) == "Color3" and c[2] or nil
         chip(cg, c[1], function()
-            if c[2] == "rainbow" then
-                S.auraMode = "rainbow"
-            else
+            if tint then
                 S.auraMode = "solid"
-                S.auraTint = c[2]
+                S.auraTint = tint
+            else
+                S.auraMode = "rainbow"
             end
             if S.auraOn then refreshAura() end
             status("цвет: " .. c[1])
-        end, c[2] == "rainbow" and nil or c[2])
+        end, tint)
     end
     head("СТИЛЬ")
     local sg = grid(4, 3)
-    for _, st in ipairs(STYLES) do
-        chip(sg, st[1], function()
-            S.auraStyle = st[1]
+    for _, stl in ipairs(STYLES) do
+        chip(sg, stl[1], function()
+            S.auraStyle = stl[1]
             if S.auraOn then refreshAura() end
-            status("стиль: " .. st[1])
+            status("стиль: " .. stl[1])
         end)
     end
     head("ПАРАМЕТРЫ")
@@ -1924,7 +1912,6 @@ local function build()
     slider("Скорость цвета", 0.1, 3, S.auraSpeed, function(v) S.auraSpeed = v end,
         function(v) return string.format("%.1f", v) end)
 
-    -- ГОЛОВА
     S.panel = S.pages.head
     head("АКСЕССУАРЫ")
     local ag = grid(5, 2)
@@ -1947,7 +1934,6 @@ local function build()
         pcall(accAlphaApply)
     end, function(v) return tostring(math.floor(v * 100 + 0.5)) .. "%" end)
 
-    -- ДВИЖЕНИЕ
     S.panel = S.pages.move
     head("ПРЫЖОК")
     S.setters.inf = row("Бесконечный прыжок", CONFIG.infJump, function(v)
@@ -1964,7 +1950,6 @@ local function build()
         return tostring(math.floor(v))
     end)
 
-    -- КАМЕРА
     S.panel = S.pages.cam
     head("КАМЕРА")
     slider("FOV", 40, 120, S.fov, function(v)
@@ -1990,7 +1975,6 @@ local function build()
         status("цвет сброшен")
     end)
 
-    -- НЕБО
     S.panel = S.pages.sky
     local skyGrid = Instance.new("UIGridLayout", S.panel)
     skyGrid.CellSize = UDim2.new(0.333, -4, 0, 24)
@@ -2003,7 +1987,6 @@ local function build()
         end)
     end
 
-    -- FPS
     S.panel = S.pages.fps
     head("FPS")
     S.setters.boost = row("FPS Boost", CONFIG.boost, function(v)
@@ -2029,7 +2012,6 @@ local function build()
         if setfpscap then pcall(setfpscap, v) end
     end, function(v) return tostring(math.floor(v)) end)
 
-    -- ПРОЧЕЕ
     S.panel = S.pages.misc
     head("HUD")
     S.setters.hud = row("Счётчик FPS и пинга", S.hudOn, function(v)
@@ -2084,7 +2066,7 @@ local function build()
         S.auraOn = false
         S.accId = 0
         S.accTpl = nil
-        for _, k in pairs({ "headless", "korR", "korL", "force", "inf", "aura", "noclip", "protect", "god", "boost", "hud" }) do
+        for _, k in ipairs({ "headless", "korR", "korL", "force", "inf", "aura", "noclip", "protect", "god", "boost", "hud" }) do
             if S.setters[k] then pcall(S.setters[k], false) end
         end
         pcall(setNoClip, nil, false)
