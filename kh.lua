@@ -4,7 +4,7 @@ print("[Sleep] старт")
 local okTop, errTop = xpcall(function()
 
 local genv = (type(getgenv) == "function" and getgenv) or function() return _G end
-local ref = (type(cloneref) == "function" and cloneref) or function(s) return s end
+local ref = (type(cloneref) == "function" and cloneref) or function(s) return s end -- пизда
 
 if genv().Sleepscript then pcall(function() genv().Sleepscript:Destroy() end) end
 if genv().SleepConns then
@@ -655,13 +655,42 @@ local function reAcc()
 end
 
 -- ============================== коробокс ==============================
--- правая нога: как в исходном скрипте (101851696 / 101851254)
--- левая нога: по той же схеме, свой меш 139607673
 
 local LEG_SIDES = { "Right", "Left" }
 
-local LEG_MESH = { Right = 101851696, Left = 139607673 }
-local LEG_TEX  = { Right = 101851254, Left = 101851254 }
+local LEG_ITEM_LEFT = 139607673
+local LEG_R_MESH = "rbxassetid://101851696"
+local LEG_R_TEX  = "rbxassetid://101851254"
+
+-- правая нога: как в исходном скрипте
+local LEG_MESH = { Right = 101851696 }
+local LEG_TEX  = { Right = 101851254 }
+
+local LEG_RES = { done = false, mesh = nil, tex = nil }
+
+-- левая нога: достаём настоящий меш и текстуру из самого ассета 139607673
+local function resolveLeft()
+    if LEG_RES.done then return LEG_RES end
+    LEG_RES.done = true
+    local ok, objs = pcall(function() return game:GetObjects("rbxassetid://" .. tostring(LEG_ITEM_LEFT)) end)
+    if ok and objs then
+        for _, o in ipairs(objs) do
+            local sm = o:FindFirstChildWhichIsA("SpecialMesh", true)
+            if sm and sm.MeshId ~= "" and sm.MeshId ~= "rbxassetid://" then
+                LEG_RES.mesh = sm.MeshId
+                LEG_RES.tex = sm.TextureId
+                return LEG_RES
+            end
+            local mp = o:FindFirstChildWhichIsA("MeshPart", true)
+            if mp and mp.MeshId ~= "" and mp.MeshId ~= "rbxassetid://" then
+                LEG_RES.mesh = mp.MeshId
+                LEG_RES.tex = mp.TextureID
+                return LEG_RES
+            end
+        end
+    end
+    return LEG_RES
+end
 
 local function bodyPartFor(side)
     if side == "Left" then return Enum.BodyPart.LeftLeg end
@@ -712,7 +741,7 @@ local function findKorbloxPart(char, side)
 end
 
 local function korbloxSideOk(char, side)
-    if char:FindFirstChild(meshNameFor(side)) then return true end
+    if side == "Right" and char:FindFirstChild(meshNameFor(side)) then return true end
     return findKorbloxPart(char, side) ~= nil
 end
 
@@ -756,13 +785,33 @@ local function buildKorbloxLeg(char, side, upper, lower, foot)
     local mid = (a + b) / 2
     local w = math.clamp(math.max(upper.Size.X, upper.Size.Z) * 1.05, 0.3, 1.2)
 
+    local mesh, tex, mirror
+    if side == "Left" then
+        local r = resolveLeft()
+        if r.mesh then
+            mesh = r.mesh
+            tex = r.tex
+            mirror = false
+        else
+            mesh = LEG_R_MESH
+            tex = LEG_R_TEX
+            mirror = true
+        end
+    else
+        mesh = LEG_R_MESH
+        tex = LEG_R_TEX
+        mirror = false
+    end
+
+    local sx = mirror and -w or w
+
     local part = Instance.new("Part")
     part.Name = partNameFor(side)
     local sm = Instance.new("SpecialMesh", part)
     sm.MeshType = Enum.MeshType.FileMesh
-    sm.MeshId = "rbxassetid://" .. tostring(LEG_MESH[side])
-    sm.TextureId = "rbxassetid://" .. tostring(LEG_TEX[side])
-    part.Size = Vector3.new(w, len, w)
+    sm.MeshId = mesh
+    if tex and tex ~= "" then sm.TextureId = tex end
+    part.Size = Vector3.new(sx, len, w)
     part.CFrame = CFrame.lookAt(mid, mid + upper.CFrame.RightVector, up)
     part.Anchored = false
     part.CanCollide = false
@@ -797,6 +846,14 @@ local function applyKorbloxSide(char, side, on)
         return
     end
     if korbloxSideOk(char, side) then return end
+
+    -- левая всегда частью: CharacterMesh не умеет её меш
+    if side == "Left" then
+        local upper, lower, foot = findLegPartsSide(char, side)
+        if not upper then return end
+        buildKorbloxLeg(char, side, upper, lower, foot)
+        return
+    end
 
     S.charMode[char] = S.charMode[char] or {}
     S.cmTries[char] = S.cmTries[char] or {}
@@ -1936,7 +1993,7 @@ local function watchChar(char)
                 if CONFIG.noclip then pcall(noclipOne, d, true) end
             end
             task.defer(enforce)
-        end
+        end)
     end))
 
     track(char.ChildAdded:Connect(function(d)
@@ -3021,7 +3078,7 @@ local function build()
         print("[Sleep] риг:", hum and hum.RigType.Name or "нет")
         print("[Sleep] weld-режим:", tostring(S.weldMode))
         print("[Sleep] коробокс: правая", tostring(char and korbloxSideOk(char, "Right")), "левая", tostring(char and korbloxSideOk(char, "Left")))
-        print("[Sleep] режим ног:", tostring(char and S.charMode[char] and S.charMode[char].Right), tostring(char and S.charMode[char] and S.charMode[char].Left))
+        print("[Sleep] левый меш:", LEG_RES.mesh or "фолбэк-зеркало", "| текстура:", LEG_RES.tex or "нет")
         print("[Sleep] аура:", tostring(S.auraOn), "стиль:", S.auraStyle, "цель:", S.auraChar and "есть" or "нет")
         print("[Sleep] аксессуар:", S.accCurrent, "| состояние:", S.accState, "| статус:", S.accLast, "| прозрачность:", S.accAlpha)
         print("[Sleep] аксессуар приварен:", tostring(S.accHandle ~= nil and S.accHandle:FindFirstChild("SleepAccWeld") ~= nil))
@@ -3157,7 +3214,7 @@ print("[Sleep] готово")
 end, function(e)
     local tb = ""
     if debug and debug.traceback then
-        pcall(function() tb = "\n" .. tostring(debug.traceback("", 2)) end)
+        pcall(function() tb = "\n" .. tostring(debug.traceback("", 2)) end
     end
     return tostring(e) .. tb
 end)
