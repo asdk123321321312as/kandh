@@ -611,7 +611,7 @@ local LEG_MESH = { Right = 101851696 }
 local LEG_TEX = { Right = 101851254 }
 local LEG_RES = { done = false }
 
--- масштаб меша на 1 студень, чтобы меш заполнял деталь
+-- пропорции меша на 1 студень (оставлено для совместимости)
 local function unitScale(mesh, tex, sm, handle)
     local per = Vector3.new(1, 0.5, 1)
     if sm and handle and handle:IsA("BasePart") then
@@ -634,16 +634,25 @@ local function resolveLeft()
         for _, o in ipairs(objs) do
             local sm = o:FindFirstChildWhichIsA("SpecialMesh", true)
             if sm and sm.MeshId:match("%d") then
+                local h = sm.Parent
                 LEG_RES.mesh = sm.MeshId
                 LEG_RES.tex = sm.TextureId
-                LEG_RES.per = unitScale(sm.MeshId, sm.TextureId, sm, sm.Parent)
+                if h and h:IsA("BasePart") then
+                    LEG_RES.base = h.Size
+                    LEG_RES.scale = sm.Scale
+                    LEG_RES.nat = h.Size * sm.Scale
+                    LEG_RES.per = sm.Scale
+                end
                 return LEG_RES
             end
             local mp = o:FindFirstChildWhichIsA("MeshPart", true)
             if mp and mp.MeshId:match("%d") then
                 LEG_RES.mesh = mp.MeshId
                 LEG_RES.tex = mp.TextureID
-                LEG_RES.per = Vector3.new(1, 0.5, 1)
+                LEG_RES.base = mp.Size
+                LEG_RES.scale = Vector3.new(1, 1, 1)
+                LEG_RES.nat = mp.Size
+                LEG_RES.per = Vector3.new(1, 1, 1)
                 return LEG_RES
             end
         end
@@ -779,6 +788,69 @@ local function buildLeg(char, side, upper, lower, foot)
     setHidden(foot, true)
 end
 
+-- левая нога: пропорции меша сохраняются, длина урезана, низ отведён наружу
+local function buildLeft(char, upper, lower, foot)
+    local torso = torsoOf(char)
+    if not torso then return end
+
+    local r = resolveLeft()
+    local mesh, tex = r.mesh, r.tex
+    local base = r.base or Vector3.new(0.5, 2, 0.5)
+    local sc = r.scale or Vector3.new(1, 1, 1)
+    local nat = r.nat or (base * sc)
+    if not mesh then
+        mesh, tex = LEG_R_MESH, LEG_R_TEX
+        base, sc, nat = Vector3.new(0.5, 2, 0.5), Vector3.new(1, 1, 1), Vector3.new(0.5, 2, 0.5)
+    end
+
+    local top = upper.CFrame * CFrame.new(0, upper.Size.Y / 2 + 0.55, 0)
+    local bottom
+    if foot then
+        bottom = foot.CFrame * CFrame.new(0, -foot.Size.Y / 2, 0)
+    elseif lower then
+        bottom = lower.CFrame * CFrame.new(0, -lower.Size.Y / 2, 0)
+    else
+        bottom = upper.CFrame * CFrame.new(0, -upper.Size.Y / 2, 0)
+    end
+
+    local full = math.clamp((bottom.Position - top.Position).Magnitude, 0.5, 40)
+    local len = math.clamp(full * 0.66, 0.4, 30)
+
+    local down = (bottom.Position - top.Position)
+    down = down.Magnitude > 1e-3 and down.Unit or Vector3.new(0, -1, 0)
+    local axis = (down + (-torso.CFrame.RightVector) * 0.22)
+    axis = axis.Magnitude > 1e-3 and axis.Unit or Vector3.new(0, -1, 0)
+    local mid = top.Position + axis * (len / 2)
+    local up = -axis
+
+    local part = Instance.new("Part")
+    part.Name = legName("Left")
+    local sm = Instance.new("SpecialMesh", part)
+    sm.MeshType = Enum.MeshType.FileMesh
+    sm.MeshId = mesh
+    if tex and tex ~= "" then sm.TextureId = tex end
+    sm.Offset = Vector3.zero
+    part.Size = base
+    local f = len / math.max(nat.Y, 0.05)
+    sm.Scale = sc * f
+
+    local fwd = torso.CFrame.LookVector
+    part.CFrame = CFrame.lookAt(mid, mid + fwd, up)
+
+    prep(part)
+    part.TopSurface = Enum.SurfaceType.Smooth
+    part.BottomSurface = Enum.SurfaceType.Smooth
+    part:SetAttribute("SleepLeg", true)
+    part:SetAttribute("SleepRel", torso.CFrame:Inverse() * part.CFrame)
+    part.Parent = folder()
+
+    weldTo(torso, part, part:GetAttribute("SleepRel"), "SleepKorbloxWeld")
+
+    setHidden(upper, true)
+    setHidden(lower, true)
+    setHidden(foot, true)
+end
+
 local function applyLeg(char, side, on)
     if not char then return end
     local hum = char:FindFirstChildOfClass("Humanoid")
@@ -795,7 +867,7 @@ local function applyLeg(char, side, on)
     if side == "Left" then
         local upper, lower, foot = legParts(char, side)
         if not upper then return end
-        buildLeg(char, side, upper, lower, foot)
+        buildLeft(char, upper, lower, foot)
         return
     end
 
@@ -2254,7 +2326,7 @@ local function build()
         local c = list[1]
         local hum = c and c:FindFirstChildOfClass("Humanoid")
         print("[Sleep] риг:", hum and hum.RigType.Name or "нет")
-        print("[Sleep] левый меш:", LEG_RES.mesh or "фолбэк", "| масштаб:", tostring(LEG_RES.per))
+        print("[Sleep] левый меш:", LEG_RES.mesh or "фолбэк", "| пропорции:", tostring(LEG_RES.per))
         print("[Sleep] ноги: правая", tostring(c and legOk(c, "Right")), "левая", tostring(c and legOk(c, "Left")))
         print("[Sleep] аксессуар:", S.accId, S.accState, "| сварка:",
             tostring(S.accHandle ~= nil and S.accHandle:FindFirstChild("SleepAccWeld") ~= nil))
