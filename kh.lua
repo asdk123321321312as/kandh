@@ -2,7 +2,7 @@
 print("[Sleep] старт")
 
 local function showFatal(msg)
-    pcall(function() warn("[Sleep] " .. tostring(msg)) end)
+    pcall(function() warn("[Sleep] " .. tostring(msg)) end) -- пизда
     pcall(function()
         local plr = game:GetService("Players").LocalPlayer
         local parent = (gethui and gethui()) or (plr and plr:FindFirstChild("PlayerGui")) or game:GetService("CoreGui")
