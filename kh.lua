@@ -2,7 +2,7 @@
 print("[Sleep] старт")
 
 local function showFatal(msg)
-    pcall(function() warn("[Sleep] " .. tostring(msg)) end)
+    pcall(function() warn("[Sleep] " .. tostring(msg)) end) --пизда
     pcall(function()
         local plr = game:GetService("Players").LocalPlayer
         local parent = (gethui and gethui()) or (plr and plr:FindFirstChild("PlayerGui")) or game:GetService("CoreGui")
@@ -64,7 +64,6 @@ local Lighting = ref(game:GetService("Lighting"))
 local RunS     = ref(game:GetService("RunService"))
 local CAS      = ref(game:GetService("ContextActionService"))
 local Stats    = ref(game:GetService("Stats"))
-local SoundS   = game:GetService("SoundService")
 local WS       = ref(workspace)
 local LP       = Players.LocalPlayer
 local waited   = 0
@@ -91,11 +90,17 @@ local SPARK = "rbxasset://textures/particles/sparkles_main.dds"
 local SMOKE = "rbxasset://textures/particles/smoke_main.dds"
 
 local CONFIG = {
-    korbloxRight = false, korbloxLeft = false, headless = false, force = false,
+    korbloxRight = false, headless = false, headAll = false, force = false,
     infJump = false, jumpLimit = -1, noclip = false, boost = false,
     shadowsOff = false, fxOff = false, partsOff = false, cap = 240,
     protect = false, god = false,
 }
+
+-- режим headless: "off" | "head" (только голова) | "all" (голова + всё на ней)
+local function headMode()
+    if not CONFIG.headless then return "off" end
+    return CONFIG.headAll and "all" or "head"
+end
 
 local S = {
     accId = 0, accTpl = nil, accState = "idle", accNode = nil, accHandle = nil, accHead = nil,
@@ -105,7 +110,7 @@ local S = {
     noclipSaved = {},
     auraOn = false, auraSize = 1, auraSpeed = 1, hue = 0, auraMode = "rainbow",
     auraTint = Color3.fromRGB(152, 132, 255), auraStyle = "ring", auraChar = nil, auraParts = nil,
-    auraSpins = nil,
+    auraSpins = nil, auraRoot = nil,
     skyMode = "off", skySaved = nil, ourSky = nil, skyFog = 600, skyStars = 0, skyTint = Color3.new(0, 0, 0),
     grade = nil, bright = 0, contrast = 0, gamma = 1,
     hudOn = false, hudFrame = nil, hudFps = nil, hudPing = nil,
@@ -114,7 +119,6 @@ local S = {
     scan = {}, scanAt = 0, list = {}, seen = {},
     lastJump = 0, airJumps = 0, fov = 70, fovW = false, enfAcc = 0,
     watched = {}, lastChar = nil, hooked = {}, charMode = {}, cmTries = {}, savedMesh = {},
-    sndOn = true, sndId = "rbxasset://sounds/electronicpingshort.wav", sndVol = 0.45, lastBind = 0,
     orig = {}, killedFx = {}, killedParts = {},
 }
 S.hooked = setmetatable({}, { __mode = "k" })
@@ -225,30 +229,6 @@ local function torsoOf(char)
         or char:FindFirstChild("LowerTorso") or char:FindFirstChild("HumanoidRootPart")
 end
 
-local function normId(id)
-    if not id then return nil end
-    id = tostring(id):gsub("%s", "")
-    if id == "" then return nil end
-    if id:match("^%d+$") then return "rbxassetid://" .. id end
-    if id:match("^rbxasset") then return id end
-    return nil
-end
-
-local function bindSound()
-    if not S.sndOn then return end
-    local now = os.clock()
-    if now - S.lastBind < 0.08 then return end
-    S.lastBind = now
-    local src = normId(S.sndId)
-    if not src then return end
-    local s = Instance.new("Sound")
-    s.SoundId = src
-    s.Volume = S.sndVol
-    pcall(function() s.Parent = SoundS end)
-    pcall(function() SoundS:PlayLocalSound(s) end)
-    task.delay(4, function() pcall(function() s:Destroy() end) end)
-end
-
 local function addModel(out, seen, m)
     if not m or seen[m] or not m:IsA("Model") then return end
     if not m:FindFirstChildOfClass("Humanoid") or not m:FindFirstChild("Head") then return end
@@ -290,7 +270,7 @@ local function hookPart(p)
     if S.hooked[p] then return end
     S.hooked[p] = true
     track(p:GetPropertyChangedSignal("Transparency"):Connect(function()
-        if S.hidden and CONFIG.headless and p.Transparency ~= 1 then
+        if S.hidden and headMode() ~= "off" and p.Transparency ~= 1 then
             S.hidden = false
             pcall(function() p.Transparency = 1 end)
         end
@@ -316,26 +296,55 @@ local function setHidden(inst, on)
     end
 end
 
-local function headParts(char)
-    local h = char:FindFirstChild("Head")
-    if not h then return {} end
-    if h:IsA("BasePart") then return { h } end
-    local out = {}
-    for _, d in ipairs(h:GetDescendants()) do
-        if d:IsA("BasePart") then table.insert(out, d) end
+local function headTargets(char, mode, set)
+    local head = char and char:FindFirstChild("Head")
+    if not head then return set end
+    if head:IsA("BasePart") then set[head] = true end
+    for _, d in ipairs(head:GetDescendants()) do
+        if d:IsA("BasePart") or d:IsA("Decal") or d:IsA("Texture") then set[d] = true end
     end
-    return out
-end
-
-local function applyHeadless(char, on)
-    if not char then return end
-    for _, p in ipairs(headParts(char)) do
-        hookPart(p)
-        setHidden(p, on)
-        for _, d in ipairs(p:GetDescendants()) do
-            if d:IsA("Decal") then setHidden(d, on) end
+    if mode == "all" then
+        for _, c in ipairs(char:GetChildren()) do
+            if c:IsA("Accessory") or c:IsA("Hat") or c.Name == "SleepHat" then
+                for _, d in ipairs(c:GetDescendants()) do
+                    if d:IsA("BasePart") or d:IsA("Decal") or d:IsA("Texture") then set[d] = true end
+                end
+            end
         end
     end
+    return set
+end
+
+-- mode: "off" | "head" | "all". Всё, что было скрыто, но больше не в цели — восстанавливается.
+local function applyHeadless(char, mode)
+    if not char then return end
+    local want = {}
+    if mode ~= "off" then headTargets(char, mode, want) end
+    for _, d in ipairs(char:GetDescendants()) do
+        local orig = d:GetAttribute("SleepOrig")
+        if want[d] then
+            if d:IsA("BasePart") then hookPart(d) end
+            if orig == nil then
+                pcall(function() d:SetAttribute("SleepOrig", d.Transparency) end)
+            end
+            if d.Transparency ~= 1 then
+                S.hidden = true
+                pcall(function() d.Transparency = 1 end)
+                S.hidden = false
+            end
+        elseif orig ~= nil then
+            local o = orig
+            S.hidden = true
+            pcall(function() d.Transparency = o end)
+            S.hidden = false
+            pcall(function() d:SetAttribute("SleepOrig", nil) end)
+        end
+    end
+end
+
+local function applyHeadMode()
+    local m = headMode()
+    for _, c in ipairs(targets()) do pcall(applyHeadless, c, m) end
 end
 
 local function folder()
@@ -438,7 +447,13 @@ local function accAlphaApply()
     for _, p in ipairs(accPartsOf(n)) do
         local o = p:GetAttribute("SleepAccT")
         if o == nil then o = 0 end
-        pcall(function() p.Transparency = math.max(o, S.accAlpha) end)
+        local t = math.max(o, S.accAlpha)
+        if p:GetAttribute("SleepOrig") ~= nil then
+            pcall(function() p:SetAttribute("SleepOrig", t) end)
+            pcall(function() p.Transparency = 1 end)
+        else
+            pcall(function() p.Transparency = t end)
+        end
     end
 end
 
@@ -471,16 +486,6 @@ local function accOffsetFor(head, handle, att)
     return top * CFrame.new(0, handle.Size.Y / 2, 0)
 end
 
-local function placeSubs()
-    local h = S.accHandle
-    if not h then return end
-    for i = 1, #S.accSubs do
-        local p = S.accSubs[i]
-        local rel = p:GetAttribute("SleepRel")
-        if rel and p.Parent then pcall(function() p.CFrame = h.CFrame * rel end) end
-    end
-end
-
 local function headPartOf(char)
     if not char then return nil end
     local h = char:FindFirstChild("Head")
@@ -497,6 +502,17 @@ local function clearAcc()
     if S.accNode then pcall(function() S.accNode:Destroy() end) end
     S.accNode, S.accHandle, S.accHead, S.accAtt, S.accOffset = nil, nil, nil, nil, nil
     table.clear(S.accSubs)
+end
+
+-- пересчёт посадки без пересоздания аксессуара
+local function accRefit()
+    if not S.accNode or not S.accHandle then return end
+    local head = headPartOf(LP.Character or myChar())
+    if not head then return end
+    S.accHead = head
+    S.accOffset = accOffsetFor(head, S.accHandle, S.accAtt)
+    weldTo(head, S.accHandle, S.accOffset, "SleepAccWeld")
+    pcall(function() S.accHandle.CFrame = head.CFrame * S.accOffset end)
 end
 
 function mountAcc()
@@ -531,11 +547,9 @@ function mountAcc()
     for _, d in ipairs(node:GetDescendants()) do
         if d:IsA("JointInstance") or d:IsA("WeldConstraint") then pcall(function() d:Destroy() end) end
     end
+    -- жёсткая сварка каждого подслоя к ручке: без пересчёта CFrame в цикле
     for _, c in ipairs(S.accSubs) do
-        local w = Instance.new("WeldConstraint")
-        w.Part0 = handle
-        w.Part1 = c
-        w.Parent = c
+        weldTo(handle, c, c:GetAttribute("SleepRel"), "SleepAccSub")
     end
 
     if #S.accSubs == 0 and (handle:GetAttribute("SleepAccT") or 0) >= 0.99 then
@@ -548,12 +562,12 @@ function mountAcc()
     S.accAtt = att
     S.accOffset = accOffsetFor(head, handle, att)
     handle.CFrame = head.CFrame * S.accOffset
-    placeSubs()
 
     node.Parent = char
     S.accNode = node
     weldTo(head, handle, S.accOffset, "SleepAccWeld")
     pcall(accAlphaApply)
+    pcall(applyHeadless, char, headMode())
 end
 
 local function syncAcc()
@@ -561,11 +575,7 @@ local function syncAcc()
     local head = headPartOf(LP.Character or myChar())
     if not head then return end
     if head ~= S.accHead or not S.accOffset then
-        S.accHead = head
-        S.accOffset = accOffsetFor(head, S.accHandle, S.accAtt)
-        weldTo(head, S.accHandle, S.accOffset, "SleepAccWeld")
-        S.accHandle.CFrame = head.CFrame * S.accOffset
-        placeSubs()
+        accRefit()
         return
     end
     local w = S.accHandle:FindFirstChild("SleepAccWeld")
@@ -573,10 +583,9 @@ local function syncAcc()
         weldTo(head, S.accHandle, S.accOffset, "SleepAccWeld")
     end
     local want = head.CFrame * S.accOffset
-    if (S.accHandle.CFrame.Position - want.Position).Magnitude > 0.01 then
-        S.accHandle.CFrame = want
+    if (S.accHandle.CFrame.Position - want.Position).Magnitude > 0.02 then
+        pcall(function() S.accHandle.CFrame = want end)
     end
-    placeSubs()
 end
 
 local function setAcc(id)
@@ -602,92 +611,25 @@ local function reAcc()
     end
 end
 
--- ============================== КОРОБОКС ==============================
+-- ============================== КОРОБОКС (правая нога) ==============================
 
-local LEG_LEFT = 139607673
-local LEG_LEFT_MESH = "rbxassetid://139607673"
-local LEG_R_MESH = "rbxassetid://101851696"
-local LEG_R_TEX = "rbxassetid://101851254"
-local LEG_MESH = { Right = 101851696 }
-local LEG_TEX = { Right = 101851254 }
-local LEG_RES = { done = false }
+local LEG_MESH = "rbxassetid://101851696"
+local LEG_TEX = "rbxassetid://101851254"
+local LEG_NAME = "SleepKorbloxLeg"
+local LEG_MESH_NAME = "SleepKorbloxMesh"
 
--- пропорции меша на 1 студень (фолбэк)
-local function unitScale(mesh, tex, sm, handle)
-    local per = Vector3.new(1, 0.5, 1)
-    if sm and handle and handle:IsA("BasePart") then
-        local sz = handle.Size
-        local sc = sm.Scale
-        per = Vector3.new(
-            sc.X / math.max(sz.X, 0.01),
-            sc.Y / math.max(sz.Y, 0.01),
-            sc.Z / math.max(sz.Z, 0.01))
-        if per.Y < 0.05 then per = Vector3.new(1, 0.5, 1) end
-    end
-    return per
-end
-
--- достаём меш, его Size, Scale и Offset из ассета
-local function resolveLeft()
-    if LEG_RES.done then return LEG_RES end
-    LEG_RES.done = true
-    local ok, objs = pcall(function() return game:GetObjects("rbxassetid://" .. LEG_LEFT) end)
-    if not ok or not objs then return LEG_RES end
-    local h = nil
-    for _, o in ipairs(objs) do
-        if o:IsA("Accessory") or o:IsA("Hat") then
-            h = o:FindFirstChild("Handle") or o:FindFirstChildWhichIsA("BasePart", true)
-        elseif o:IsA("BasePart") then
-            h = o
-        else
-            h = o:FindFirstChildWhichIsA("BasePart", true)
-        end
-        if h then break end
-    end
-    if not h then return LEG_RES end
-    LEG_RES.base = h.Size
-    local sm = h:FindFirstChildWhichIsA("SpecialMesh")
-    if sm then
-        LEG_RES.mesh = sm.MeshId
-        LEG_RES.tex = sm.TextureId
-        LEG_RES.sc = sm.Scale
-        LEG_RES.off = sm.Offset
-    end
-    return LEG_RES
-end
-
-local function legName(side)
-    if side == "Left" then return "SleepKorbloxLegL" end
-    return "SleepKorbloxLegR"
-end
-
-local function legMeshName(side)
-    if side == "Left" then return "SleepKorbloxL" end
-    return "SleepKorbloxR"
-end
-
-local function bodyPart(side)
-    if side == "Left" then return Enum.BodyPart.LeftLeg end
-    return Enum.BodyPart.RightLeg
-end
-
-local function legOn(side)
-    if side == "Left" then return CONFIG.korbloxLeft end
-    return CONFIG.korbloxRight
-end
-
-local function legParts(char, side)
-    local upper = char:FindFirstChild(side .. "UpperLeg") or char:FindFirstChild(side .. " Leg")
-        or char:FindFirstChild(side .. "Leg")
-    local lower = char:FindFirstChild(side .. "LowerLeg") or char:FindFirstChild(side .. " Lower Leg")
-    local foot = char:FindFirstChild(side .. "Foot") or char:FindFirstChild(side .. " Foot")
+local function legParts(char)
+    local upper = char:FindFirstChild("RightUpperLeg") or char:FindFirstChild("Right Leg")
+        or char:FindFirstChild("RightLeg")
+    local lower = char:FindFirstChild("RightLowerLeg") or char:FindFirstChild("Right Lower Leg")
+    local foot = char:FindFirstChild("RightFoot") or char:FindFirstChild("Right Foot")
     return upper, lower, foot
 end
 
-local function findLeg(char, side)
+local function findLeg(char)
     if not S.folder or not S.folder.Parent then return nil end
     for _, p in ipairs(S.folder:GetChildren()) do
-        if p.Name == legName(side) and p:GetAttribute("SleepLeg") then
+        if p.Name == LEG_NAME and p:GetAttribute("SleepLeg") then
             local w = p:FindFirstChild("SleepKorbloxWeld")
             if w and w.Part0 and w.Part0:IsDescendantOf(char) then return p end
         end
@@ -695,38 +637,40 @@ local function findLeg(char, side)
     return nil
 end
 
-local function legOk(char, side)
-    if side == "Right" and char:FindFirstChild(legMeshName(side)) then return true end
-    return findLeg(char, side) ~= nil
+local function legOk(char)
+    if char:FindFirstChild(LEG_MESH_NAME) then return true end
+    return findLeg(char) ~= nil
 end
 
-local function clearLeg(char, side)
-    local cm = char:FindFirstChild(legMeshName(side))
+local function clearLeg(char)
+    if not char then return end
+    local cm = char:FindFirstChild(LEG_MESH_NAME)
     if cm then pcall(function() cm:Destroy() end) end
-    local p = findLeg(char, side)
+    local p = findLeg(char)
     if p then pcall(function() p:Destroy() end) end
-    local upper, lower, foot = legParts(char, side)
+    local upper, lower, foot = legParts(char)
     setHidden(upper, false)
     setHidden(lower, false)
     setHidden(foot, false)
     local saved = S.savedMesh[char]
-    if saved and saved[side] then
-        local d = saved[side]
-        saved[side] = nil
-        local m = Instance.new("CharacterMesh")
-        m.BodyPart = bodyPart(side)
-        m.MeshId = d.mesh
-        m.OverlayTextureId = d.tex
-        m.Parent = char
+    if saved then
+        local d = saved.Right
+        saved.Right = nil
+        if d then
+            local m = Instance.new("CharacterMesh")
+            m.BodyPart = Enum.BodyPart.RightLeg
+            m.MeshId = d.mesh
+            m.OverlayTextureId = d.tex
+            m.Parent = char
+        end
     end
 end
 
-local function buildLeg(char, side, upper, lower, foot)
+local function buildLeg(char, upper, lower, foot)
     local torso = torsoOf(char)
     if not torso then return end
 
-    local lift = side == "Left" and 0.6 or 0.3
-    local top = upper.CFrame * CFrame.new(0, upper.Size.Y / 2 + lift, 0)
+    local top = upper.CFrame * CFrame.new(0, upper.Size.Y / 2 + 0.3, 0)
     local bottom
     if foot then
         bottom = foot.CFrame * CFrame.new(0, -foot.Size.Y / 2, 0)
@@ -741,34 +685,17 @@ local function buildLeg(char, side, upper, lower, foot)
     local mid = (top.Position + bottom.Position) / 2
     local w = math.clamp(math.max(upper.Size.X, upper.Size.Z) * 1.1, 0.2, 8)
 
-    local mesh, tex, per, flip
-    if side == "Left" then
-        local r = resolveLeft()
-        if r.mesh then
-            mesh, tex, flip = r.mesh, r.tex, false
-            per = r.per or Vector3.new(1, 0.5, 1)
-        else
-            mesh, tex, flip = LEG_R_MESH, LEG_R_TEX, true
-            per = Vector3.new(1, 0.5, 1)
-        end
-    else
-        mesh, tex, flip = LEG_R_MESH, LEG_R_TEX, false
-        per = Vector3.new(1, 0.5, 1)
-    end
-
     local part = Instance.new("Part")
-    part.Name = legName(side)
+    part.Name = LEG_NAME
     local sm = Instance.new("SpecialMesh", part)
     sm.MeshType = Enum.MeshType.FileMesh
-    sm.MeshId = mesh
-    if tex and tex ~= "" then sm.TextureId = tex end
+    sm.MeshId = LEG_MESH
+    sm.TextureId = LEG_TEX
     sm.Offset = Vector3.zero
     part.Size = Vector3.new(w, len, w)
-    sm.Scale = Vector3.new(per.X * w, per.Y * len, per.Z * w)
+    sm.Scale = Vector3.new(w, 0.5 * len, w)
 
-    local dir = upper.CFrame.RightVector
-    if flip then dir = -dir end
-    part.CFrame = CFrame.lookAt(mid, mid + dir, up)
+    part.CFrame = CFrame.lookAt(mid, mid + upper.CFrame.RightVector, up)
 
     prep(part)
     part.TopSurface = Enum.SurfaceType.Smooth
@@ -784,127 +711,49 @@ local function buildLeg(char, side, upper, lower, foot)
     setHidden(foot, true)
 end
 
--- левая нога: геометрия меша укладывается от крепления на голове до стопы
-local function buildLeft(char, upper, lower, foot)
-    local torso = torsoOf(char)
-    local head = headPartOf(char)
-    if not torso or not head then return end
-
-    local r = resolveLeft()
-    local mesh = r.mesh or LEG_LEFT_MESH
-    local tex = r.tex or LEG_R_TEX
-    local base = r.base or Vector3.new(0.5, 2, 0.5)
-    local sc = r.sc or Vector3.new(1, 1, 1)
-    local off = r.off or Vector3.zero
-    if base.Y * sc.Y < 0.05 then
-        base, sc, off = Vector3.new(0.5, 2, 0.5), Vector3.new(1, 1, 1), Vector3.zero
-    end
-
-    local anchor
-    local ha = headAttOf(head)
-    if ha then
-        anchor = ha.CFrame.Position
-    else
-        anchor = (head.CFrame * CFrame.new(0, head.Size.Y / 2 - 0.05, 0)).Position
-    end
-
-    local bottom
-    if foot then
-        bottom = foot.CFrame * CFrame.new(0, -foot.Size.Y / 2, 0)
-    elseif lower then
-        bottom = lower.CFrame * CFrame.new(0, -lower.Size.Y / 2, 0)
-    else
-        bottom = upper.CFrame * CFrame.new(0, -upper.Size.Y / 2, 0)
-    end
-
-    local dir = bottom.Position - anchor
-    dir = dir.Magnitude > 1e-3 and dir.Unit or Vector3.new(0, -1, 0)
-    local span = math.clamp(dir.Magnitude > 0 and (bottom.Position - anchor).Magnitude or 3, 1, 20)
-
-    local axis = (dir + (-torso.CFrame.RightVector) * 0.12)
-    axis = axis.Magnitude > 1e-3 and axis.Unit or Vector3.new(0, -1, 0)
-    local up = -axis
-
-    local k = span / (base.Y * sc.Y)
-    local topLocal = off.Y + (base.Y * sc.Y * k) / 2
-    local origin = anchor + axis * topLocal
-
-    local part = Instance.new("Part")
-    part.Name = legName("Left")
-    part.Transparency = 0
-    part.Size = base
-    local sm = Instance.new("SpecialMesh", part)
-    sm.MeshType = Enum.MeshType.FileMesh
-    sm.MeshId = mesh
-    if tex and tex ~= "" then sm.TextureId = tex end
-    sm.Offset = off
-    sm.Scale = sc * k
-    part.CFrame = CFrame.lookAt(origin, origin + torso.CFrame.LookVector, up)
-
-    prep(part)
-    part.TopSurface = Enum.SurfaceType.Smooth
-    part.BottomSurface = Enum.SurfaceType.Smooth
-    part:SetAttribute("SleepLeg", true)
-    part:SetAttribute("SleepRel", torso.CFrame:Inverse() * part.CFrame)
-    part.Parent = folder()
-
-    weldTo(torso, part, part:GetAttribute("SleepRel"), "SleepKorbloxWeld")
-
-    setHidden(upper, true)
-    setHidden(lower, true)
-    setHidden(foot, true)
-end
-
-local function applyLeg(char, side, on)
+local function applyLeg(char, on)
     if not char then return end
     local hum = char:FindFirstChildOfClass("Humanoid")
     if not hum then return end
 
     if not on then
-        clearLeg(char, side)
-        if S.charMode[char] then S.charMode[char][side] = nil end
-        if S.cmTries[char] then S.cmTries[char][side] = nil end
+        clearLeg(char)
+        if S.charMode[char] then S.charMode[char].Right = nil end
+        if S.cmTries[char] then S.cmTries[char].Right = nil end
         return
     end
-    if legOk(char, side) then return end
-
-    if side == "Left" then
-        local upper, lower, foot = legParts(char, side)
-        if not upper then return end
-        buildLeft(char, upper, lower, foot)
-        return
-    end
+    if legOk(char) then return end
 
     S.charMode[char] = S.charMode[char] or {}
     S.cmTries[char] = S.cmTries[char] or {}
-    local mode = S.charMode[char][side]
 
-    if hum.RigType == Enum.HumanoidRigType.R6 and mode ~= "weld" then
-        S.cmTries[char][side] = (S.cmTries[char][side] or 0) + 1
-        if S.cmTries[char][side] > 5 then
-            S.charMode[char][side] = "weld"
+    if hum.RigType == Enum.HumanoidRigType.R6 and S.charMode[char].Right ~= "weld" then
+        S.cmTries[char].Right = (S.cmTries[char].Right or 0) + 1
+        if S.cmTries[char].Right > 5 then
+            S.charMode[char].Right = "weld"
         else
             for _, d in ipairs(char:GetChildren()) do
-                if d:IsA("CharacterMesh") and d.BodyPart == bodyPart(side) and not d.Name:match("^SleepKorblox") then
+                if d:IsA("CharacterMesh") and d.BodyPart == Enum.BodyPart.RightLeg
+                    and not d.Name:match("^SleepKorblox") then
                     S.savedMesh[char] = S.savedMesh[char] or {}
-                    S.savedMesh[char][side] = { mesh = d.MeshId, tex = d.OverlayTextureId }
+                    S.savedMesh[char].Right = { mesh = d.MeshId, tex = d.OverlayTextureId }
                     pcall(function() d:Destroy() end)
                     break
                 end
             end
             local m = Instance.new("CharacterMesh")
-            m.Name = legMeshName(side)
-            m.BodyPart = bodyPart(side)
-            m.MeshId = LEG_MESH[side]
-            m.OverlayTextureId = LEG_TEX[side]
+            m.Name = LEG_MESH_NAME
+            m.BodyPart = Enum.BodyPart.RightLeg
+            m.MeshId = LEG_MESH
+            m.OverlayTextureId = LEG_TEX
             m.Parent = char
             return
         end
     end
 
-    local upper, lower, foot = legParts(char, side)
+    local upper, lower, foot = legParts(char)
     if not upper then return end
-    buildLeg(char, side, upper, lower, foot)
+    buildLeg(char, upper, lower, foot)
 end
 
 local function syncLegs()
@@ -921,7 +770,7 @@ local function syncLegs()
             local w = p:FindFirstChild("SleepKorbloxWeld")
             if not w or w.Part0 ~= torso then weldTo(torso, p, rel, "SleepKorbloxWeld") end
             local want = torso.CFrame * rel
-            if (p.CFrame.Position - want.Position).Magnitude > 0.01 then
+            if (p.CFrame.Position - want.Position).Magnitude > 0.02 then
                 pcall(function() p.CFrame = want end)
             end
         end
@@ -1038,16 +887,49 @@ local function auraColor(off)
     if S.auraMode == "rainbow" then return hue(S.hue + (off or 0)) end
     return S.auraTint
 end
-local function auraSeq()
-    if S.auraMode == "rainbow" then return seq(S.hue) end
-    return ColorSequence.new(S.auraTint)
+
+-- перекраска без пересборки
+local function auraPaint()
+    if not S.auraParts then return end
+    local c = auraColor()
+    local s = S.auraMode == "rainbow" and seq(S.hue) or ColorSequence.new(S.auraTint)
+    for _, o in ipairs(S.auraParts) do
+        if o:IsA("Highlight") then
+            o.FillColor = c
+            o.OutlineColor = auraColor(0.5)
+        elseif o:IsA("PointLight") then
+            o.Color = c
+        elseif o:IsA("ParticleEmitter") then
+            o.Color = s
+        end
+    end
+end
+
+-- изменение размера на месте
+local function auraResize()
+    if not S.auraParts then return end
+    local sz = S.auraSize
+    for _, o in ipairs(S.auraParts) do
+        if o:IsA("ParticleEmitter") then
+            o.Rate = (o:GetAttribute("SleepRate") or 0) * sz
+            local s1 = o:GetAttribute("SleepS1") or 0.5
+            local s2 = o:GetAttribute("SleepS2") or 0
+            local kp = { NumberSequenceKeypoint.new(0, s1 * sz) }
+            if s2 > 0 then table.insert(kp, NumberSequenceKeypoint.new(0.5, s2 * sz)) end
+            table.insert(kp, NumberSequenceKeypoint.new(1, 0))
+            o.Size = NumberSequence.new(kp)
+        elseif o:IsA("PointLight") then
+            o.Range = 12 * sz
+        end
+    end
 end
 
 local function clearAura()
     if S.auraParts then
         for _, o in ipairs(S.auraParts) do pcall(function() o:Destroy() end) end
     end
-    S.auraChar, S.auraParts, S.auraSpins = nil, nil, nil
+    if S.auraRoot then pcall(function() S.auraRoot:SetAttribute("SleepAura", nil) end) end
+    S.auraChar, S.auraParts, S.auraSpins, S.auraRoot = nil, nil, nil, nil
 end
 
 local function applyAura(char, on)
@@ -1077,7 +959,7 @@ local function applyAura(char, on)
         e.Texture = spec.tex or SPARK
         e.LightEmission = 1
         e.LightInfluence = 0
-        e.Color = auraSeq()
+        e.Color = S.auraMode == "rainbow" and seq(S.hue) or ColorSequence.new(S.auraTint)
         e.Rate = spec.rate * sz
         e.Lifetime = NumberRange.new(spec.life[1], spec.life[2])
         e.Speed = NumberRange.new(spec.speed[1], spec.speed[2])
@@ -1103,8 +985,10 @@ local function applyAura(char, on)
         table.insert(tp, NumberSequenceKeypoint.new(1, 1))
         e.Transparency = NumberSequence.new(tp)
         if spec.rot then e.RotSpeed = NumberRange.new(spec.rot[1], spec.rot[2]) end
-        if spec.pulse then e:SetAttribute("SleepPulse", true) end
         e:SetAttribute("SleepRate", e.Rate)
+        e:SetAttribute("SleepS1", spec.size[1])
+        if spec.size[2] and spec.size[2] > 0 then e:SetAttribute("SleepS2", spec.size[2]) end
+        if spec.pulse then e:SetAttribute("SleepPulse", true) end
         e.Parent = parent
         table.insert(made, e)
         return e
@@ -1143,7 +1027,7 @@ local function applyAura(char, on)
 
     local light = Instance.new("PointLight")
     light.Brightness = 2
-    light.Range = 12
+    light.Range = 12 * sz
     light.Color = auraColor()
     light.Parent = att
     table.insert(made, light)
@@ -1158,6 +1042,9 @@ local function applyAura(char, on)
     hl.Parent = char
     table.insert(made, hl)
 
+    pcall(function() root:SetAttribute("SleepAura", true) end)
+
+    S.auraRoot = root
     S.auraChar = char
     S.auraParts = made
     S.auraSpins = spins
@@ -1180,18 +1067,7 @@ task.spawn(function()
         if S.auraOn and S.auraParts and S.auraChar then
             if S.auraMode == "rainbow" then
                 S.hue = (S.hue + dt * 0.22 * S.auraSpeed) % 1
-                local c = auraColor()
-                local s = seq(S.hue)
-                for _, o in ipairs(S.auraParts) do
-                    if o:IsA("Highlight") then
-                        o.FillColor = c
-                        o.OutlineColor = hue(S.hue + 0.5)
-                    elseif o:IsA("PointLight") then
-                        o.Color = c
-                    elseif o:IsA("ParticleEmitter") then
-                        o.Color = s
-                    end
-                end
+                auraPaint()
             end
             if S.auraSpins then
                 local ph = t * S.auraSpeed * 1.6
@@ -1206,7 +1082,7 @@ task.spawn(function()
             local mod = 0.55 + 0.45 * math.sin(t * 5 * S.auraSpeed)
             for _, o in ipairs(S.auraParts) do
                 if o:IsA("ParticleEmitter") and o:GetAttribute("SleepPulse") then
-                    o.Rate = (o:GetAttribute("SleepRate") or 20) * mod
+                    o.Rate = (o:GetAttribute("SleepRate") or 20) * mod * S.auraSize
                 end
             end
         end
@@ -1436,10 +1312,10 @@ end
 local function enforce()
     if not S.folder or not S.folder.Parent then pcall(folder) end
     local list = targets()
+    local hm = headMode()
     for _, char in ipairs(list) do
-        if CONFIG.headless then pcall(applyHeadless, char, true) end
-        if CONFIG.korbloxRight then pcall(applyLeg, char, "Right", true) end
-        if CONFIG.korbloxLeft then pcall(applyLeg, char, "Left", true) end
+        if hm ~= "off" then pcall(applyHeadless, char, hm) end
+        if CONFIG.korbloxRight then pcall(applyLeg, char, true) end
     end
     if #list > 0 then pcall(cleanParts, list) end
     if S.auraOn then
@@ -2086,20 +1962,20 @@ local function build()
 
     S.panel = S.pages.look
     head("ВНЕШКА")
-    S.setters.headless = row("Headless", CONFIG.headless, function(v)
+    S.setters.headless = row("Headless (только голова)", CONFIG.headless, function(v)
         CONFIG.headless = v
-        for _, c in ipairs(targets()) do pcall(applyHeadless, c, v) end
+        applyHeadMode()
         status(v and "headless вкл" or "headless выкл")
     end)
-    S.setters.korR = row("Korblox правая нога", CONFIG.korbloxRight, function(v)
-        CONFIG.korbloxRight = v
-        for _, c in ipairs(targets()) do pcall(applyLeg, c, "Right", v) end
-        status(v and "правая нога: korblox" or "правая нога: обычная")
+    S.setters.headAll = row("Headless (всё на голове)", CONFIG.headAll, function(v)
+        CONFIG.headAll = v
+        applyHeadMode()
+        status(v and "скрыто всё на голове" or "на голове только голова")
     end)
-    S.setters.korL = row("Korblox левая нога", CONFIG.korbloxLeft, function(v)
-        CONFIG.korbloxLeft = v
-        for _, c in ipairs(targets()) do pcall(applyLeg, c, "Left", v) end
-        status(v and "левая нога: korblox" or "левая нога: обычная")
+    S.setters.kor = row("Korblox правая нога", CONFIG.korbloxRight, function(v)
+        CONFIG.korbloxRight = v
+        for _, c in ipairs(targets()) do pcall(applyLeg, c, v) end
+        status(v and "правая нога: korblox" or "правая нога: обычная")
     end)
     S.setters.force = row("Жёсткая фиксация", CONFIG.force, function(v)
         CONFIG.force = v
@@ -2119,7 +1995,7 @@ local function build()
             else
                 S.auraMode = "rainbow"
             end
-            if S.auraOn then refreshAura() end
+            auraPaint()
             status("цвет: " .. c[1])
         end, tint)
     end
@@ -2145,7 +2021,7 @@ local function build()
     end)
     slider("Размер", 0.3, 2.5, S.auraSize, function(v)
         S.auraSize = v
-        if S.auraOn then refreshAura() end
+        auraResize()
     end, function(v) return string.format("%.1f", v) end)
     slider("Скорость цвета", 0.1, 3, S.auraSpeed, function(v) S.auraSpeed = v end,
         function(v) return string.format("%.1f", v) end)
@@ -2165,7 +2041,7 @@ local function build()
     end)
     slider("Смещение", -0.6, 1.2, S.accOffsetY, function(v)
         S.accOffsetY = v
-        if S.accId ~= 0 then reAcc() end
+        accRefit()
     end, function(v) return string.format("%.2f", v) end)
     S.setters.accAlpha = slider("Прозрачность", 0, 1, S.accAlpha, function(v)
         S.accAlpha = v
@@ -2257,13 +2133,6 @@ local function build()
         if S.hudFrame then S.hudFrame.Visible = v end
         status(v and "HUD вкл" or "HUD выкл")
     end)
-    head("ЗВУК")
-    S.setters.snd = row("Звук при нажатии Z", S.sndOn, function(v)
-        S.sndOn = v
-        if v then bindSound() end
-    end)
-    slider("Громкость", 0, 1, S.sndVol, function(v) S.sndVol = v end,
-        function(v) return tostring(math.floor(v * 100 + 0.5)) .. "%" end)
     head("КОЛЛИЗИИ")
     S.setters.noclip = row("Ноклип", CONFIG.noclip, function(v)
         CONFIG.noclip = v
@@ -2285,10 +2154,9 @@ local function build()
     end)
     head("ПРОЧЕЕ")
     btn("Переприменить", function()
-        CONFIG.headless, CONFIG.korbloxRight, CONFIG.korbloxLeft = true, true, true
+        CONFIG.headless, CONFIG.korbloxRight, CONFIG.force = true, true, true
         if S.setters.headless then S.setters.headless(true) end
-        if S.setters.korR then S.setters.korR(true) end
-        if S.setters.korL then S.setters.korL(true) end
+        if S.setters.kor then S.setters.kor(true) end
         if S.setters.force then S.setters.force(true) end
         if S.accId ~= 0 then reAcc() end
         rescan()
@@ -2299,12 +2167,12 @@ local function build()
         status("всё переприменено", OKC)
     end, true)
     btn("Убрать всё", function()
-        CONFIG.headless, CONFIG.korbloxRight, CONFIG.korbloxLeft, CONFIG.force = false, false, false, false
+        CONFIG.headless, CONFIG.headAll, CONFIG.korbloxRight, CONFIG.force = false, false, false, false
         CONFIG.infJump, CONFIG.noclip, CONFIG.protect, CONFIG.god, CONFIG.boost = false, false, false, false, false
         S.auraOn = false
         S.accId = 0
         S.accTpl = nil
-        for _, k in ipairs({ "headless", "korR", "korL", "force", "inf", "aura", "noclip", "protect", "god", "boost", "hud" }) do
+        for _, k in ipairs({ "headless", "headAll", "kor", "force", "inf", "aura", "noclip", "protect", "god", "boost", "hud" }) do
             if S.setters[k] then pcall(S.setters[k], false) end
         end
         pcall(setNoClip, nil, false)
@@ -2313,9 +2181,8 @@ local function build()
         S.bright, S.contrast, S.gamma = 0, 0, 1
         pcall(gradeApply)
         for _, c in ipairs(targets()) do
-            pcall(applyHeadless, c, false)
-            pcall(clearLeg, c, "Right")
-            pcall(clearLeg, c, "Left")
+            pcall(applyHeadless, c, "off")
+            pcall(clearLeg, c)
         end
         pcall(clearAura)
         pcall(clearAcc)
@@ -2330,9 +2197,8 @@ local function build()
         local c = list[1]
         local hum = c and c:FindFirstChildOfClass("Humanoid")
         print("[Sleep] риг:", hum and hum.RigType.Name or "нет")
-        print("[Sleep] левый ассет:", LEG_RES.base and "меш получен" or "фолбэк",
-            "| size:", tostring(LEG_RES.base), "| scale:", tostring(LEG_RES.sc))
-        print("[Sleep] ноги: правая", tostring(c and legOk(c, "Right")), "левая", tostring(c and legOk(c, "Left")))
+        print("[Sleep] нога:", tostring(c and legOk(c)))
+        print("[Sleep] headless:", headMode())
         print("[Sleep] аксессуар:", S.accId, S.accState, "| сварка:",
             tostring(S.accHandle ~= nil and S.accHandle:FindFirstChild("SleepAccWeld") ~= nil))
         print("[Sleep] частей в папке:", S.folder and #S.folder:GetChildren() or 0)
@@ -2370,7 +2236,6 @@ pcall(function()
         if state ~= Enum.UserInputState.Begin then return Enum.ContextActionResult.Pass end
         if UIS:GetFocusedTextBox() then return Enum.ContextActionResult.Pass end
         if input.KeyCode == Enum.KeyCode.Z then
-            bindSound()
             setOpen()
             return Enum.ContextActionResult.Sink
         end
@@ -2381,7 +2246,6 @@ end)
 track(UIS.InputBegan:Connect(function(input, gp)
     if gp or UIS:GetFocusedTextBox() then return end
     if input.KeyCode == Enum.KeyCode.Z then
-        bindSound()
         setOpen()
     end
 end))
