@@ -2,7 +2,7 @@
 print("[Sleep] старт")
 
 local function showFatal(msg)
-    pcall(function() warn("[Sleep] " .. tostring(msg)) end) --пизда
+    pcall(function() warn("[Sleep] " .. tostring(msg)) end)
     pcall(function()
         local plr = game:GetService("Players").LocalPlayer
         local parent = (gethui and gethui()) or (plr and plr:FindFirstChild("PlayerGui")) or game:GetService("CoreGui")
@@ -93,10 +93,9 @@ local CONFIG = {
     korbloxRight = false, headless = false, headAll = false, force = false,
     infJump = false, jumpLimit = -1, noclip = false, boost = false,
     shadowsOff = false, fxOff = false, partsOff = false, cap = 240,
-    protect = false, god = false,
+    protect = false, god = false, third = false,
 }
 
--- режим headless: "off" | "head" (только голова) | "all" (голова + всё на ней)
 local function headMode()
     if not CONFIG.headless then return "off" end
     return CONFIG.headAll and "all" or "head"
@@ -106,13 +105,13 @@ local S = {
     accId = 0, accTpl = nil, accState = "idle", accNode = nil, accHandle = nil, accHead = nil,
     accAtt = nil, accOffset = nil, accSubs = {}, accAlpha = 0, accOffsetY = 0, accGen = 0,
     accTry = 0, accCache = {},
-    folder = nil, hidden = false,
+    folder = nil, hidden = false, hid = nil,
     noclipSaved = {},
     auraOn = false, auraSize = 1, auraSpeed = 1, hue = 0, auraMode = "rainbow",
     auraTint = Color3.fromRGB(152, 132, 255), auraStyle = "ring", auraChar = nil, auraParts = nil,
     auraSpins = nil, auraRoot = nil,
     skyMode = "off", skySaved = nil, ourSky = nil, skyFog = 600, skyStars = 0, skyTint = Color3.new(0, 0, 0),
-    grade = nil, bright = 0, contrast = 0, gamma = 1,
+    third = false, thirdSaved = nil,
     hudOn = false, hudFrame = nil, hudFps = nil, hudPing = nil,
     gui = nil, panel = nil, shell = nil, open = false, pages = {}, tabs = {}, active = nil,
     statusLabel = nil, statusToken = 0, setters = {},
@@ -126,6 +125,7 @@ S.watched = setmetatable({}, { __mode = "k" })
 S.charMode = setmetatable({}, { __mode = "k" })
 S.cmTries = setmetatable({}, { __mode = "k" })
 S.savedMesh = setmetatable({}, { __mode = "k" })
+S.hid = setmetatable({}, { __mode = "k" })
 
 local ACCS = {
     { id = 132809431, name = "Doomsekkar" },
@@ -246,7 +246,7 @@ local function rescan()
 end
 
 local function targets()
-    if os.clock() - S.scanAt > 0.3 then rescan() end
+    if os.clock() - S.scanAt > 0.6 then rescan() end
     table.clear(S.list)
     table.clear(S.seen)
     addModel(S.list, S.seen, LP.Character)
@@ -259,20 +259,23 @@ end
 local function myChar()
     local c = LP.Character
     if c and c:FindFirstChild("Head") then return c end
-    if os.clock() - S.scanAt > 0.3 then rescan() end
+    if os.clock() - S.scanAt > 0.6 then rescan() end
     for _, m in ipairs(S.scan) do
         if m.Parent and m:FindFirstChild("Head") then return m end
     end
     return nil
 end
 
+-- перехват прозрачности: если игра вернула видимость скрытой части — гасим обратно
 local function hookPart(p)
     if S.hooked[p] then return end
     S.hooked[p] = true
     track(p:GetPropertyChangedSignal("Transparency"):Connect(function()
-        if S.hidden and headMode() ~= "off" and p.Transparency ~= 1 then
-            S.hidden = false
+        if S.hidden then return end
+        if p:GetAttribute("SleepHide") and p.Transparency ~= 1 then
+            S.hidden = true
             pcall(function() p.Transparency = 1 end)
+            S.hidden = false
         end
     end))
 end
@@ -283,16 +286,21 @@ local function setHidden(inst, on)
         if inst:GetAttribute("SleepOrig") == nil then
             pcall(function() inst:SetAttribute("SleepOrig", inst.Transparency) end)
         end
-        S.hidden = true
-        pcall(function() inst.Transparency = 1 end)
-        S.hidden = false
+        pcall(function() inst:SetAttribute("SleepHide", true) end)
+        if inst.Transparency ~= 1 then
+            S.hidden = true
+            pcall(function() inst.Transparency = 1 end)
+            S.hidden = false
+        end
     else
         local o = inst:GetAttribute("SleepOrig")
-        if o == nil then o = 0 end
-        S.hidden = true
-        pcall(function() inst.Transparency = o end)
-        S.hidden = false
-        pcall(function() inst:SetAttribute("SleepOrig", nil) end)
+        pcall(function() inst:SetAttribute("SleepHide", nil) end)
+        if o ~= nil then
+            S.hidden = true
+            pcall(function() inst.Transparency = o end)
+            S.hidden = false
+            pcall(function() inst:SetAttribute("SleepOrig", nil) end)
+        end
     end
 end
 
@@ -315,29 +323,31 @@ local function headTargets(char, mode, set)
     return set
 end
 
--- mode: "off" | "head" | "all". Всё, что было скрыто, но больше не в цели — восстанавливается.
+-- держим карту скрытого: на каждом вызове трогаем только разницу
 local function applyHeadless(char, mode)
     if not char then return end
+    local hid = S.hid[char]
+    if mode == "off" then
+        if not hid then return end
+        S.hid[char] = nil
+        for inst in pairs(hid) do setHidden(inst, false) end
+        return
+    end
+    hid = hid or {}
+    S.hid[char] = hid
     local want = {}
-    if mode ~= "off" then headTargets(char, mode, want) end
-    for _, d in ipairs(char:GetDescendants()) do
-        local orig = d:GetAttribute("SleepOrig")
-        if want[d] then
-            if d:IsA("BasePart") then hookPart(d) end
-            if orig == nil then
-                pcall(function() d:SetAttribute("SleepOrig", d.Transparency) end)
-            end
-            if d.Transparency ~= 1 then
-                S.hidden = true
-                pcall(function() d.Transparency = 1 end)
-                S.hidden = false
-            end
-        elseif orig ~= nil then
-            local o = orig
-            S.hidden = true
-            pcall(function() d.Transparency = o end)
-            S.hidden = false
-            pcall(function() d:SetAttribute("SleepOrig", nil) end)
+    headTargets(char, mode, want)
+    for inst in pairs(hid) do
+        if not want[inst] then
+            hid[inst] = nil
+            setHidden(inst, false)
+        end
+    end
+    for inst in pairs(want) do
+        if not hid[inst] then
+            hid[inst] = true
+            if inst:IsA("BasePart") then hookPart(inst) end
+            setHidden(inst, true)
         end
     end
 end
@@ -504,7 +514,6 @@ local function clearAcc()
     table.clear(S.accSubs)
 end
 
--- пересчёт посадки без пересоздания аксессуара
 local function accRefit()
     if not S.accNode or not S.accHandle then return end
     local head = headPartOf(LP.Character or myChar())
@@ -547,7 +556,6 @@ function mountAcc()
     for _, d in ipairs(node:GetDescendants()) do
         if d:IsA("JointInstance") or d:IsA("WeldConstraint") then pcall(function() d:Destroy() end) end
     end
-    -- жёсткая сварка каждого подслоя к ручке: без пересчёта CFrame в цикле
     for _, c in ipairs(S.accSubs) do
         weldTo(handle, c, c:GetAttribute("SleepRel"), "SleepAccSub")
     end
@@ -619,10 +627,27 @@ local LEG_NAME = "SleepKorbloxLeg"
 local LEG_MESH_NAME = "SleepKorbloxMesh"
 
 local function legParts(char)
-    local upper = char:FindFirstChild("RightUpperLeg") or char:FindFirstChild("Right Leg")
-        or char:FindFirstChild("RightLeg")
-    local lower = char:FindFirstChild("RightLowerLeg") or char:FindFirstChild("Right Lower Leg")
-    local foot = char:FindFirstChild("RightFoot") or char:FindFirstChild("Right Foot")
+    local function pick(...)
+        for _, n in ipairs({ ... }) do
+            local p = char:FindFirstChild(n)
+            if p and p:IsA("BasePart") then return p end
+        end
+        return nil
+    end
+    local upper = pick("RightUpperLeg", "Right Leg", "RightLeg")
+    local lower = pick("RightLowerLeg", "Right Lower Leg", "Rightlowerleg")
+    local foot = pick("RightFoot", "Right Foot")
+    if not upper then
+        for _, d in ipairs(char:GetChildren()) do
+            local n = d.Name:lower()
+            if d:IsA("BasePart")
+                and n:find("right", 1, true) and n:find("leg", 1, true)
+                and not n:find("lower", 1, true) then
+                upper = d
+                break
+            end
+        end
+    end
     return upper, lower, foot
 end
 
@@ -687,6 +712,9 @@ local function buildLeg(char, upper, lower, foot)
 
     local part = Instance.new("Part")
     part.Name = LEG_NAME
+    part.Transparency = 0
+    part.Color = Color3.new(1, 1, 1)
+    part.Material = Enum.Material.SmoothPlastic
     local sm = Instance.new("SpecialMesh", part)
     sm.MeshType = Enum.MeshType.FileMesh
     sm.MeshId = LEG_MESH
@@ -729,7 +757,7 @@ local function applyLeg(char, on)
 
     if hum.RigType == Enum.HumanoidRigType.R6 and S.charMode[char].Right ~= "weld" then
         S.cmTries[char].Right = (S.cmTries[char].Right or 0) + 1
-        if S.cmTries[char].Right > 5 then
+        if S.cmTries[char].Right > 3 then
             S.charMode[char].Right = "weld"
         else
             for _, d in ipairs(char:GetChildren()) do
@@ -773,6 +801,8 @@ local function syncLegs()
             if (p.CFrame.Position - want.Position).Magnitude > 0.02 then
                 pcall(function() p.CFrame = want end)
             end
+            if p.Transparency ~= 0 then pcall(function() p.Transparency = 0 end) end
+            if p.Anchored then pcall(function() p.Anchored = false end) end
         end
     end
 end
@@ -888,7 +918,6 @@ local function auraColor(off)
     return S.auraTint
 end
 
--- перекраска без пересборки
 local function auraPaint()
     if not S.auraParts then return end
     local c = auraColor()
@@ -905,7 +934,6 @@ local function auraPaint()
     end
 end
 
--- изменение размера на месте
 local function auraResize()
     if not S.auraParts then return end
     local sz = S.auraSize
@@ -1061,7 +1089,7 @@ end
 task.spawn(function()
     local t = 0
     while true do
-        local dt = task.wait(0.05)
+        local dt = task.wait(S.auraOn and 0.05 or 0.2)
         t = t + dt
         if S.auraChar and not S.auraChar.Parent then clearAura() end
         if S.auraOn and S.auraParts and S.auraChar then
@@ -1118,6 +1146,46 @@ track(WS:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
     bindCam(WS.CurrentCamera)
     applyFov()
 end))
+
+-- ============================== ТРЕТЬЕ ЛИЦО ==============================
+
+local function thirdHold()
+    if not S.third then return end
+    if LP.CameraMode ~= Enum.CameraMode.Classic then
+        pcall(function() LP.CameraMode = Enum.CameraMode.Classic end)
+    end
+    if LP.CameraMinZoomDistance < 8 then
+        pcall(function() LP.CameraMinZoomDistance = 10 end)
+    end
+    if LP.CameraMaxZoomDistance < 12 then
+        pcall(function() LP.CameraMaxZoomDistance = 16 end)
+    end
+end
+
+local function setThird(on)
+    if S.third == on then return end
+    S.third = on
+    if on then
+        if not S.thirdSaved then
+            S.thirdSaved = {
+                mode = LP.CameraMode,
+                min = LP.CameraMinZoomDistance,
+                max = LP.CameraMaxZoomDistance,
+            }
+        end
+        thirdHold()
+    else
+        local s = S.thirdSaved
+        S.thirdSaved = nil
+        if s then
+            pcall(function()
+                LP.CameraMinZoomDistance = s.min
+                LP.CameraMaxZoomDistance = s.max
+                LP.CameraMode = s.mode
+            end)
+        end
+    end
+end
 
 -- ============================== ПРЫЖОК ==============================
 
@@ -1219,7 +1287,7 @@ track(Lighting.ChildAdded:Connect(function(d)
     end
 end))
 
--- ============================== FPS / ЦВЕТ ==============================
+-- ============================== FPS ==============================
 
 local function isFx(d)
     return d:IsA("ParticleEmitter") or d:IsA("Beam") or d:IsA("Trail")
@@ -1289,24 +1357,6 @@ local function syncFps()
     if setfpscap then pcall(setfpscap, CONFIG.boost and CONFIG.cap or 9999) end
 end
 
-local function gradeApply()
-    local cc = S.grade
-    if not cc or not cc.Parent then return end
-    pcall(function()
-        cc.Brightness = math.clamp(S.bright + (S.gamma - 1) * 0.3, -1, 1)
-        cc.Contrast = math.clamp(S.contrast - (S.gamma - 1) * 0.2, -1, 1)
-    end)
-end
-
-local function ensureGrade()
-    if S.grade and S.grade.Parent then return end
-    local cc = Instance.new("ColorCorrectionEffect")
-    cc.Name = "SleepGrade"
-    cc.Parent = Lighting
-    S.grade = cc
-    gradeApply()
-end
-
 -- ============================== ФИКСАЦИЯ ==============================
 
 local function enforce()
@@ -1345,6 +1395,7 @@ end
 track(RunS.RenderStepped:Connect(function(dt)
     if S.accNode then pcall(syncAcc) end
     pcall(syncLegs)
+    if S.third then pcall(thirdHold) end
     if CONFIG.force then
         pcall(enforce)
     else
@@ -1843,8 +1894,6 @@ local function build()
     genv().Sleepscript = S.gui
     if not stealth(S.gui) then S.gui.Parent = LP:WaitForChild("PlayerGui") end
 
-    pcall(ensureGrade)
-
     local shell = Instance.new("Frame")
     shell.Position = UDim2.fromOffset(20, 70)
     shell.Size = UDim2.fromOffset(500, 360)
@@ -2070,23 +2119,9 @@ local function build()
         S.fov = v
         applyFov()
     end, function(v) return tostring(math.floor(v)) end)
-    head("ЦВЕТ")
-    slider("Яркость", -0.4, 0.4, S.bright, function(v)
-        S.bright = v
-        gradeApply()
-    end, function(v) return string.format("%.2f", v) end)
-    slider("Контрастность", -0.4, 0.4, S.contrast, function(v)
-        S.contrast = v
-        gradeApply()
-    end, function(v) return string.format("%.2f", v) end)
-    slider("Гамма", 0.6, 1.8, S.gamma, function(v)
-        S.gamma = v
-        gradeApply()
-    end, function(v) return string.format("%.2f", v) end)
-    btn("Сбросить цвет", function()
-        S.bright, S.contrast, S.gamma = 0, 0, 1
-        gradeApply()
-        status("цвет сброшен")
+    S.setters.third = row("Третье лицо (X)", S.third, function(v)
+        setThird(v)
+        status(v and "третье лицо вкл" or "третье лицо выкл")
     end)
 
     S.panel = S.pages.sky
@@ -2169,17 +2204,16 @@ local function build()
     btn("Убрать всё", function()
         CONFIG.headless, CONFIG.headAll, CONFIG.korbloxRight, CONFIG.force = false, false, false, false
         CONFIG.infJump, CONFIG.noclip, CONFIG.protect, CONFIG.god, CONFIG.boost = false, false, false, false, false
+        CONFIG.third = false
         S.auraOn = false
         S.accId = 0
         S.accTpl = nil
-        for _, k in ipairs({ "headless", "headAll", "kor", "force", "inf", "aura", "noclip", "protect", "god", "boost", "hud" }) do
+        for _, k in ipairs({ "headless", "headAll", "kor", "force", "inf", "aura", "noclip", "protect", "god", "boost", "hud", "third" }) do
             if S.setters[k] then pcall(S.setters[k], false) end
         end
         pcall(setNoClip, nil, false)
         pcall(clearHaz)
         pcall(syncFps)
-        S.bright, S.contrast, S.gamma = 0, 0, 1
-        pcall(gradeApply)
         for _, c in ipairs(targets()) do
             pcall(applyHeadless, c, "off")
             pcall(clearLeg, c)
@@ -2199,6 +2233,7 @@ local function build()
         print("[Sleep] риг:", hum and hum.RigType.Name or "нет")
         print("[Sleep] нога:", tostring(c and legOk(c)))
         print("[Sleep] headless:", headMode())
+        print("[Sleep] третье лицо:", tostring(S.third))
         print("[Sleep] аксессуар:", S.accId, S.accState, "| сварка:",
             tostring(S.accHandle ~= nil and S.accHandle:FindFirstChild("SleepAccWeld") ~= nil))
         print("[Sleep] частей в папке:", S.folder and #S.folder:GetChildren() or 0)
@@ -2243,10 +2278,26 @@ pcall(function()
     end, false, Enum.ContextActionPriority.High.Value, Enum.KeyCode.Z)
 end)
 
+pcall(function()
+    CAS:BindActionAtPriority("SleepThird", function(_, state, input)
+        if state ~= Enum.UserInputState.Begin then return Enum.ContextActionResult.Pass end
+        if UIS:GetFocusedTextBox() then return Enum.ContextActionResult.Pass end
+        if input.KeyCode == Enum.KeyCode.X then
+            setThird(not S.third)
+            if S.setters.third then S.setters.third(S.third) end
+            return Enum.ContextActionResult.Sink
+        end
+        return Enum.ContextActionResult.Pass
+    end, false, Enum.ContextActionPriority.High.Value, Enum.KeyCode.X)
+end)
+
 track(UIS.InputBegan:Connect(function(input, gp)
     if gp or UIS:GetFocusedTextBox() then return end
     if input.KeyCode == Enum.KeyCode.Z then
         setOpen()
+    elseif input.KeyCode == Enum.KeyCode.X then
+        setThird(not S.third)
+        if S.setters.third then S.setters.third(S.third) end
     end
 end))
 
