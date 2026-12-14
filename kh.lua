@@ -1,4 +1,4 @@
--- Sleepscript -- хуй
+-- Sleepscript
 
 print("[Sleep] старт")
 
@@ -380,6 +380,10 @@ local function headPartOf(char)
         local inner = h:FindFirstChildWhichIsA("BasePart", true)
         if inner then return inner end
     end
+    -- если части "Head" нет или она не BasePart — ищем любую часть с именем head
+    for _, d in ipairs(char:GetDescendants()) do
+        if d:IsA("BasePart") and d.Name:lower() == "head" then return d end
+    end
     local hum = char:FindFirstChildOfClass("Humanoid")
     local root = hum and hum.RootPart
     if root then return root end
@@ -527,12 +531,14 @@ local function hatAttachment(handle)
     return handle:FindFirstChildWhichIsA("Attachment")
 end
 
+-- ставим шляпу от ВЕРХА головы, а не от её центра
 local function accOffsetFor(head, handle, att)
+    local lift = head.Size.Y * 0.5 + S.accOffsetY
     if att then
-        return att.CFrame:Inverse() * CFrame.new(0, S.accOffsetY, 0)
+        return CFrame.new(0, lift, 0) * att.CFrame:Inverse()
     end
-    local lift = head.Size.Y / 2 + handle.Size.Y / 2 * 0.5 + S.accOffsetY
-    return CFrame.new(0, lift, 0)
+    local extra = handle.Size.Y * 0.25
+    return CFrame.new(0, lift + extra, 0)
 end
 
 local function weldAccTo(head, handle, offset)
@@ -685,7 +691,7 @@ local LEG_R_TEX  = "rbxassetid://101851254"
 local LEG_MESH = { Right = 101851696 }
 local LEG_TEX  = { Right = 101851254 }
 
--- доля длины ноги, на которую поднимается левый коробокс (страховка, если замер меша не сработал)
+-- доля длины ноги для страховочного варианта (0.5 = верх ноги ровно в бедре, больше — выше)
 local LEFT_LIFT = 0.5
 
 local LEG_RES = { done = false, mesh = nil, tex = nil }
@@ -834,8 +840,8 @@ local function buildKorbloxLeg(char, side, upper, lower, foot)
     sm.MeshId = mesh
     if tex and tex ~= "" then sm.TextureId = tex end
     part.Size = Vector3.new(sx, len, w)
-    local baseCF = CFrame.lookAt(mid, mid + upper.CFrame.RightVector, up)
-    part.CFrame = baseCF
+    local rot = CFrame.lookAt(Vector3.zero, upper.CFrame.RightVector, up)
+    part.CFrame = rot + mid
     part.Anchored = false
     part.CanCollide = false
     part.CanQuery = false
@@ -847,26 +853,44 @@ local function buildKorbloxLeg(char, side, upper, lower, foot)
     part.BottomSurface = Enum.SurfaceType.Smooth
     part.Parent = getFolder()
 
-    -- левый меш сидит от своей точки привязки не так, как правый:
-    -- меряем его геометрию и центрируем по оси ноги, чтобы встал как правая korblox-нога
+    -- левый меш висит от своей точки привязки: меряем его габарит,
+    -- растягиваем до полной длины ноги и сажаем верх ровно в бедро
     if side == "Left" then
         local keep = part.Parent
-        local bbCF = nil
+        local bbCF, bbSize = nil, nil
         local okBB = pcall(function()
             local holder = Instance.new("Model")
             part.Parent = holder
-            bbCF = holder:GetBoundingBox()
+            bbCF, bbSize = holder:GetBoundingBox()
         end)
         if part.Parent ~= keep then pcall(function() part.Parent = keep end) end
-        local lift = nil
-        if okBB and bbCF then
-            local off = baseCF:PointToObjectSpace(bbCF.Position)
-            lift = Vector3.new(off.X, off.Y, off.Z)
-        end
-        if lift and lift.Magnitude > 1e-3 then
-            part.CFrame = baseCF * CFrame.new(-lift)
+        if okBB and bbCF and bbSize then
+            local inv = part.CFrame:Inverse()
+            local half = bbSize / 2
+            local minY, maxY = math.huge, -math.huge
+            for _, ox in ipairs({ -1, 1 }) do
+                for _, oy in ipairs({ -1, 1 }) do
+                    for _, oz in ipairs({ -1, 1 }) do
+                        local wc = bbCF.Position + Vector3.new(half.X * ox, half.Y * oy, half.Z * oz)
+                        local lc = inv * wc
+                        if lc.Y < minY then minY = lc.Y end
+                        if lc.Y > maxY then maxY = lc.Y end
+                    end
+                end
+            end
+            local span = maxY - minY
+            if span > 0.02 then
+                local k = math.clamp(len / span, 0.25, 4)
+                local oldY = part.Size.Y
+                local newY = math.clamp(oldY * k, 0.2, 12)
+                local topLocal = maxY * (newY / oldY)
+                part.Size = Vector3.new(part.Size.X, newY, part.Size.Z)
+                part.CFrame = rot + (a - rot:VectorToWorldSpace(Vector3.new(0, topLocal, 0)))
+            else
+                part.CFrame = rot + (a - up * (len * LEFT_LIFT))
+            end
         else
-            part.CFrame = baseCF * CFrame.new(0, len * LEFT_LIFT, 0)
+            part.CFrame = rot + (a - up * (len * LEFT_LIFT))
         end
     end
 
@@ -3132,7 +3156,8 @@ local function build()
         print("[Sleep] левый меш:", LEG_RES.mesh or "фолбэк-зеркало", "| текстура:", LEG_RES.tex or "нет")
         print("[Sleep] аура:", tostring(S.auraOn), "стиль:", S.auraStyle, "цель:", S.auraChar and "есть" or "нет")
         print("[Sleep] аксессуар:", S.accCurrent, "| состояние:", S.accState, "| статус:", S.accLast, "| прозрачность:", S.accAlpha)
-        print("[Sleep] аксессуар приварен:", tostring(S.accHandle ~= nil and S.accHandle:FindFirstChild("SleepAccWeld") ~= nil))
+        local hd = char and headPartOf(char)
+        print("[Sleep] голова:", hd and (hd.Name .. " / " .. hd.ClassName) or "нет", "| приварен:", tostring(S.accHandle ~= nil and S.accHandle:FindFirstChild("SleepAccWeld") ~= nil))
         print("[Sleep] защита:", tostring(S.protectParts), "здоровье:", tostring(S.godHealth))
         print("[Sleep] ноклип:", tostring(CONFIG.noclip), "частей:", #S.noclipSaved)
         print("[Sleep] частей в папке:", S.partsFolder and #S.partsFolder:GetChildren() or 0)
