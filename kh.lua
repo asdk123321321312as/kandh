@@ -3,7 +3,7 @@ print("[Sleep] старт")
 
 local function showFatal(msg)
     pcall(function() warn("[Sleep] " .. tostring(msg)) end)
-    pcall(function()
+    pcall(function() -- хуй
         local plr = game:GetService("Players").LocalPlayer
         local parent = (gethui and gethui()) or (plr and plr:FindFirstChild("PlayerGui")) or game:GetService("CoreGui")
         local old = parent:FindFirstChild("SleepFatal")
@@ -223,15 +223,86 @@ local function weldTo(p0, p1, off, name)
     return w
 end
 
+-- ===== поиск частей тела: движковый API + имена + перебор =====
+
+local function bodyPart(char, part15, names)
+    if not char then return nil end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if hum then
+        local ok, p = pcall(function() return hum:GetBodyPartR15(part15) end)
+        if ok and typeof(p) == "Instance" and p:IsA("BasePart") and p:IsDescendantOf(char) then
+            return p
+        end
+    end
+    for _, n in ipairs(names) do
+        local p = char:FindFirstChild(n)
+        if p and p:IsA("BasePart") then return p end
+    end
+    return nil
+end
+
+local function fuzzyPart(char, need, avoid)
+    if not char then return nil end
+    for _, d in ipairs(char:GetDescendants()) do
+        if d:IsA("BasePart") and d.Name ~= "HumanoidRootPart" then
+            local n = d.Name:lower()
+            local okAll = true
+            for _, k in ipairs(need) do
+                if not n:find(k, 1, true) then okAll = false break end
+            end
+            if okAll then
+                for _, k in ipairs(avoid or {}) do
+                    if n:find(k, 1, true) then okAll = false break end
+                end
+            end
+            if okAll then return d end
+        end
+    end
+    return nil
+end
+
+local function findHead(char)
+    if not char then return nil end
+    local h = char:FindFirstChild("Head")
+    if h then
+        if h:IsA("BasePart") then return h end
+        local inner = h:FindFirstChildWhichIsA("BasePart", true)
+        if inner then return inner end
+    end
+    local p = bodyPart(char, Enum.BodyPartR15.Head, { "Head", "head" })
+    if p then return p end
+    return fuzzyPart(char, { "head" }, { "root", "hair" })
+end
+
+local function headPartOf(char)
+    return findHead(char)
+end
+
 local function torsoOf(char)
     if not char then return nil end
-    return char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso")
-        or char:FindFirstChild("LowerTorso") or char:FindFirstChild("HumanoidRootPart")
+    local p = bodyPart(char, Enum.BodyPartR15.UpperTorso, { "UpperTorso", "Torso" })
+    if p then return p end
+    p = bodyPart(char, Enum.BodyPartR15.LowerTorso, { "LowerTorso" })
+    if p then return p end
+    p = fuzzyPart(char, { "torso" }, { "lower", "upper" })
+    if p then return p end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    return hum and hum.RootPart
+end
+
+local function legParts(char)
+    local upper = bodyPart(char, Enum.BodyPartR15.RightUpperLeg, { "RightUpperLeg", "Right Leg", "RightLeg" })
+    if not upper then upper = fuzzyPart(char, { "right", "leg" }, { "lower", "foot" }) end
+    local lower = bodyPart(char, Enum.BodyPartR15.RightLowerLeg, { "RightLowerLeg", "Right Lower Leg" })
+    if not lower then lower = fuzzyPart(char, { "right", "lower", "leg" }) end
+    local foot = bodyPart(char, Enum.BodyPartR15.RightFoot, { "RightFoot", "Right Foot" })
+    if not foot then foot = fuzzyPart(char, { "right", "foot" }) end
+    return upper, lower, foot
 end
 
 local function addModel(out, seen, m)
     if not m or seen[m] or not m:IsA("Model") then return end
-    if not m:FindFirstChildOfClass("Humanoid") or not m:FindFirstChild("Head") then return end
+    if not m:FindFirstChildOfClass("Humanoid") then return end
     seen[m] = true
     table.insert(out, m)
 end
@@ -258,26 +329,53 @@ end
 
 local function myChar()
     local c = LP.Character
-    if c and c:FindFirstChild("Head") then return c end
+    if c and c:FindFirstChildOfClass("Humanoid") then return c end
     if os.clock() - S.scanAt > 0.6 then rescan() end
     for _, m in ipairs(S.scan) do
-        if m.Parent and m:FindFirstChild("Head") then return m end
+        if m.Parent and m:FindFirstChildOfClass("Humanoid") then return m end
     end
     return nil
 end
 
--- перехват прозрачности: если игра вернула видимость скрытой части — гасим обратно
+local function hideInst(inst, on)
+    if not inst then return end
+    if inst:IsA("BasePart") then
+        pcall(function()
+            inst.Transparency = 1
+            inst.LocalTransparencyModifier = 1
+        end)
+    else
+        pcall(function() inst.Transparency = 1 end)
+    end
+end
+
+local function showInst(inst, value)
+    if not inst then return end
+    if inst:IsA("BasePart") then
+        pcall(function()
+            inst.Transparency = value
+            inst.LocalTransparencyModifier = 0
+        end)
+    else
+        pcall(function() inst.Transparency = value end)
+    end
+end
+
+-- держим скрытое скрытым, что бы игра ни делала
 local function hookPart(p)
     if S.hooked[p] then return end
     S.hooked[p] = true
-    track(p:GetPropertyChangedSignal("Transparency"):Connect(function()
+    local function check()
         if S.hidden then return end
-        if p:GetAttribute("SleepHide") and p.Transparency ~= 1 then
+        if not p:GetAttribute("SleepHide") then return end
+        if p.Transparency ~= 1 or p.LocalTransparencyModifier ~= 1 then
             S.hidden = true
-            pcall(function() p.Transparency = 1 end)
+            hideInst(p, true)
             S.hidden = false
         end
-    end))
+    end
+    track(p:GetPropertyChangedSignal("Transparency"):Connect(check))
+    track(p:GetPropertyChangedSignal("LocalTransparencyModifier"):Connect(check))
 end
 
 local function setHidden(inst, on)
@@ -287,17 +385,16 @@ local function setHidden(inst, on)
             pcall(function() inst:SetAttribute("SleepOrig", inst.Transparency) end)
         end
         pcall(function() inst:SetAttribute("SleepHide", true) end)
-        if inst.Transparency ~= 1 then
-            S.hidden = true
-            pcall(function() inst.Transparency = 1 end)
-            S.hidden = false
-        end
+        if inst:IsA("BasePart") then hookPart(inst) end
+        S.hidden = true
+        hideInst(inst, true)
+        S.hidden = false
     else
         local o = inst:GetAttribute("SleepOrig")
         pcall(function() inst:SetAttribute("SleepHide", nil) end)
         if o ~= nil then
             S.hidden = true
-            pcall(function() inst.Transparency = o end)
+            showInst(inst, o)
             S.hidden = false
             pcall(function() inst:SetAttribute("SleepOrig", nil) end)
         end
@@ -305,11 +402,18 @@ local function setHidden(inst, on)
 end
 
 local function headTargets(char, mode, set)
-    local head = char and char:FindFirstChild("Head")
-    if not head then return set end
-    if head:IsA("BasePart") then set[head] = true end
-    for _, d in ipairs(head:GetDescendants()) do
-        if d:IsA("BasePart") or d:IsA("Decal") or d:IsA("Texture") then set[d] = true end
+    local head = findHead(char)
+    if head then
+        set[head] = true
+        for _, d in ipairs(head:GetDescendants()) do
+            if d:IsA("BasePart") or d:IsA("Decal") or d:IsA("Texture") then set[d] = true end
+        end
+        local parent = head.Parent
+        if parent and parent ~= char and parent:IsA("Model") then
+            for _, d in ipairs(parent:GetDescendants()) do
+                if d:IsA("BasePart") or d:IsA("Decal") or d:IsA("Texture") then set[d] = true end
+            end
+        end
     end
     if mode == "all" then
         for _, c in ipairs(char:GetChildren()) do
@@ -323,7 +427,6 @@ local function headTargets(char, mode, set)
     return set
 end
 
--- держим карту скрытого: на каждом вызове трогаем только разницу
 local function applyHeadless(char, mode)
     if not char then return end
     local hid = S.hid[char]
@@ -346,7 +449,6 @@ local function applyHeadless(char, mode)
     for inst in pairs(want) do
         if not hid[inst] then
             hid[inst] = true
-            if inst:IsA("BasePart") then hookPart(inst) end
             setHidden(inst, true)
         end
     end
@@ -460,15 +562,15 @@ local function accAlphaApply()
         local t = math.max(o, S.accAlpha)
         if p:GetAttribute("SleepOrig") ~= nil then
             pcall(function() p:SetAttribute("SleepOrig", t) end)
-            pcall(function() p.Transparency = 1 end)
+            hideInst(p, true)
         else
-            pcall(function() p.Transparency = t end)
+            showInst(p, t)
         end
     end
 end
 
 local function headAttOf(head)
-    for _, n in ipairs({ "HatAttachment", "AccessoryAttachment", "HatAttachment2" }) do
+    for _, n in ipairs({ "HatAttachment", "AccessoryAttachment", "HatAttachment2", "HairAttachment" }) do
         local a = head:FindFirstChild(n)
         if a and a:IsA("Attachment") then return a end
     end
@@ -496,18 +598,6 @@ local function accOffsetFor(head, handle, att)
     return top * CFrame.new(0, handle.Size.Y / 2, 0)
 end
 
-local function headPartOf(char)
-    if not char then return nil end
-    local h = char:FindFirstChild("Head")
-    if h then
-        if h:IsA("BasePart") then return h end
-        local inner = h:FindFirstChildWhichIsA("BasePart", true)
-        if inner then return inner end
-    end
-    local hum = char:FindFirstChildOfClass("Humanoid")
-    return hum and hum.RootPart
-end
-
 local function clearAcc()
     if S.accNode then pcall(function() S.accNode:Destroy() end) end
     S.accNode, S.accHandle, S.accHead, S.accAtt, S.accOffset = nil, nil, nil, nil, nil
@@ -516,19 +606,22 @@ end
 
 local function accRefit()
     if not S.accNode or not S.accHandle then return end
-    local head = headPartOf(LP.Character or myChar())
+    local head = headPartOf(LP.Character)
     if not head then return end
     S.accHead = head
     S.accOffset = accOffsetFor(head, S.accHandle, S.accAtt)
     weldTo(head, S.accHandle, S.accOffset, "SleepAccWeld")
-    pcall(function() S.accHandle.CFrame = head.CFrame * S.accOffset end)
 end
 
 function mountAcc()
     if S.accState ~= "ready" or not S.accTpl or S.accNode then return end
     local char = LP.Character or myChar()
+    if not char then return end
     local head = headPartOf(char)
-    if not char or not head then return end
+    if not head then
+        S.accState = "idle"
+        return
+    end
     local src = handleOf(S.accTpl)
     if not src then S.accState = "failed" return end
 
@@ -578,21 +671,28 @@ function mountAcc()
     pcall(applyHeadless, char, headMode())
 end
 
+-- жёсткое покадровое удержание на голове: сварка + прямое выставление
 local function syncAcc()
     if not S.accNode or not S.accHandle then return end
-    local head = headPartOf(LP.Character or myChar())
+    local char = LP.Character
+    if not char then return end
+    local head = headPartOf(char)
     if not head then return end
     if head ~= S.accHead or not S.accOffset then
-        accRefit()
-        return
+        S.accHead = head
+        S.accOffset = accOffsetFor(head, S.accHandle, S.accAtt)
     end
     local w = S.accHandle:FindFirstChild("SleepAccWeld")
     if not w or w.Part0 ~= head then
         weldTo(head, S.accHandle, S.accOffset, "SleepAccWeld")
     end
-    local want = head.CFrame * S.accOffset
-    if (S.accHandle.CFrame.Position - want.Position).Magnitude > 0.02 then
-        pcall(function() S.accHandle.CFrame = want end)
+    local base = head.CFrame * S.accOffset
+    if (S.accHandle.CFrame.Position - base.Position).Magnitude > 0.004 then
+        pcall(function() S.accHandle.CFrame = base end)
+    end
+    for _, p in ipairs(S.accSubs) do
+        local rel = p:GetAttribute("SleepRel")
+        if rel and p.Parent then pcall(function() p.CFrame = base * rel end) end
     end
 end
 
@@ -624,32 +724,6 @@ end
 local LEG_MESH = "rbxassetid://101851696"
 local LEG_TEX = "rbxassetid://101851254"
 local LEG_NAME = "SleepKorbloxLeg"
-local LEG_MESH_NAME = "SleepKorbloxMesh"
-
-local function legParts(char)
-    local function pick(...)
-        for _, n in ipairs({ ... }) do
-            local p = char:FindFirstChild(n)
-            if p and p:IsA("BasePart") then return p end
-        end
-        return nil
-    end
-    local upper = pick("RightUpperLeg", "Right Leg", "RightLeg")
-    local lower = pick("RightLowerLeg", "Right Lower Leg", "Rightlowerleg")
-    local foot = pick("RightFoot", "Right Foot")
-    if not upper then
-        for _, d in ipairs(char:GetChildren()) do
-            local n = d.Name:lower()
-            if d:IsA("BasePart")
-                and n:find("right", 1, true) and n:find("leg", 1, true)
-                and not n:find("lower", 1, true) then
-                upper = d
-                break
-            end
-        end
-    end
-    return upper, lower, foot
-end
 
 local function findLeg(char)
     if not S.folder or not S.folder.Parent then return nil end
@@ -663,32 +737,17 @@ local function findLeg(char)
 end
 
 local function legOk(char)
-    if char:FindFirstChild(LEG_MESH_NAME) then return true end
     return findLeg(char) ~= nil
 end
 
 local function clearLeg(char)
     if not char then return end
-    local cm = char:FindFirstChild(LEG_MESH_NAME)
-    if cm then pcall(function() cm:Destroy() end) end
     local p = findLeg(char)
     if p then pcall(function() p:Destroy() end) end
     local upper, lower, foot = legParts(char)
     setHidden(upper, false)
     setHidden(lower, false)
     setHidden(foot, false)
-    local saved = S.savedMesh[char]
-    if saved then
-        local d = saved.Right
-        saved.Right = nil
-        if d then
-            local m = Instance.new("CharacterMesh")
-            m.BodyPart = Enum.BodyPart.RightLeg
-            m.MeshId = d.mesh
-            m.OverlayTextureId = d.tex
-            m.Parent = char
-        end
-    end
 end
 
 local function buildLeg(char, upper, lower, foot)
@@ -741,44 +800,12 @@ end
 
 local function applyLeg(char, on)
     if not char then return end
-    local hum = char:FindFirstChildOfClass("Humanoid")
-    if not hum then return end
-
+    if not char:FindFirstChildOfClass("Humanoid") then return end
     if not on then
         clearLeg(char)
-        if S.charMode[char] then S.charMode[char].Right = nil end
-        if S.cmTries[char] then S.cmTries[char].Right = nil end
         return
     end
     if legOk(char) then return end
-
-    S.charMode[char] = S.charMode[char] or {}
-    S.cmTries[char] = S.cmTries[char] or {}
-
-    if hum.RigType == Enum.HumanoidRigType.R6 and S.charMode[char].Right ~= "weld" then
-        S.cmTries[char].Right = (S.cmTries[char].Right or 0) + 1
-        if S.cmTries[char].Right > 3 then
-            S.charMode[char].Right = "weld"
-        else
-            for _, d in ipairs(char:GetChildren()) do
-                if d:IsA("CharacterMesh") and d.BodyPart == Enum.BodyPart.RightLeg
-                    and not d.Name:match("^SleepKorblox") then
-                    S.savedMesh[char] = S.savedMesh[char] or {}
-                    S.savedMesh[char].Right = { mesh = d.MeshId, tex = d.OverlayTextureId }
-                    pcall(function() d:Destroy() end)
-                    break
-                end
-            end
-            local m = Instance.new("CharacterMesh")
-            m.Name = LEG_MESH_NAME
-            m.BodyPart = Enum.BodyPart.RightLeg
-            m.MeshId = LEG_MESH
-            m.OverlayTextureId = LEG_TEX
-            m.Parent = char
-            return
-        end
-    end
-
     local upper, lower, foot = legParts(char)
     if not upper then return end
     buildLeg(char, upper, lower, foot)
@@ -788,7 +815,7 @@ local function syncLegs()
     if not S.folder or not S.folder.Parent then return end
     local kids = S.folder:GetChildren()
     if #kids == 0 then return end
-    local char = LP.Character or myChar()
+    local char = LP.Character
     if not char then return end
     local torso = torsoOf(char)
     if not torso then return end
@@ -798,11 +825,12 @@ local function syncLegs()
             local w = p:FindFirstChild("SleepKorbloxWeld")
             if not w or w.Part0 ~= torso then weldTo(torso, p, rel, "SleepKorbloxWeld") end
             local want = torso.CFrame * rel
-            if (p.CFrame.Position - want.Position).Magnitude > 0.02 then
+            if (p.CFrame.Position - want.Position).Magnitude > 0.004 then
                 pcall(function() p.CFrame = want end)
             end
             if p.Transparency ~= 0 then pcall(function() p.Transparency = 0 end) end
             if p.Anchored then pcall(function() p.Anchored = false end) end
+            if p.Parent ~= S.folder then pcall(function() p.Parent = S.folder end) end
         end
     end
 end
@@ -1412,8 +1440,6 @@ end))
 local function watchChar(char)
     if not char or S.watched[char] then return end
     S.watched[char] = true
-    S.cmTries[char] = nil
-    S.charMode[char] = nil
     S.airJumps = 0
     S.accState = S.accTpl and "ready" or "idle"
 
@@ -1422,12 +1448,12 @@ local function watchChar(char)
 
     track(char.DescendantAdded:Connect(function(d)
         if d:IsA("BasePart") then
-            hookPart(d)
             if CONFIG.noclip then pcall(setNoClip, char, true) end
         end
         task.defer(enforce)
     end))
 
+    track(char.ChildAdded:Connect(function() task.defer(enforce) end))
     track(char.AncestryChanged:Connect(function() task.defer(enforce) end))
 
     local hum = char:FindFirstChildOfClass("Humanoid")
@@ -2226,17 +2252,15 @@ local function build()
         status("всё выключено", OKC)
     end)
     btn("Диагностика", function()
-        local list = targets()
-        print("[Sleep] целей:", #list)
-        local c = list[1]
-        local hum = c and c:FindFirstChildOfClass("Humanoid")
-        print("[Sleep] риг:", hum and hum.RigType.Name or "нет")
-        print("[Sleep] нога:", tostring(c and legOk(c)))
-        print("[Sleep] headless:", headMode())
-        print("[Sleep] третье лицо:", tostring(S.third))
+        local c = LP.Character
+        print("[Sleep] Humanoid:", tostring(c and c:FindFirstChildOfClass("Humanoid") ~= nil))
+        print("[Sleep] голова:", tostring(c and findHead(c)))
+        print("[Sleep] торс:", tostring(c and torsoOf(c)))
+        local u, l, f = legParts(c or {})
+        print("[Sleep] нога:", tostring(u), tostring(l), tostring(f))
+        print("[Sleep] headless:", headMode(), "| третье лицо:", tostring(S.third))
         print("[Sleep] аксессуар:", S.accId, S.accState, "| сварка:",
             tostring(S.accHandle ~= nil and S.accHandle:FindFirstChild("SleepAccWeld") ~= nil))
-        print("[Sleep] частей в папке:", S.folder and #S.folder:GetChildren() or 0)
         status("диагностика в консоли")
     end)
 
