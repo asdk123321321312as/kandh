@@ -105,6 +105,8 @@ local S = {
 
     noclipSaved = {}, noclipLock = false, touchAttr = "SleepOrigTouch",
 
+    speedOn = false, speedVal = 32, speedMode = "both", speedSaved = nil, speedWrite = false,
+
     auraOn = false, auraSize = 1, auraSpeed = 1, auraHue = 0, auraMode = "rainbow",
     auraTint = Color3.fromRGB(152, 132, 255), auraStyle = "ring",
     auraChar = nil, auraParts = nil, auraSpin = nil, auraRoot = nil,
@@ -126,7 +128,7 @@ local S = {
     statusLabel = nil, statusToken = 0,
 
     setHeadless = nil, setKorR = nil, setKorL = nil, setForce = nil, setBoost = nil, setInf = nil,
-    setAura = nil, setNoClip = nil, setHudRow = nil, setThird = nil,
+    setAura = nil, setNoClip = nil, setHudRow = nil, setThird = nil, setSpeed = nil,
 
     scanCache = {}, scanAt = 0, tmpList = {}, tmpSeen = {},
 
@@ -690,8 +692,8 @@ local LEG_R_TEX  = "rbxassetid://101851254"
 local LEG_MESH = { Right = 101851696 }
 local LEG_TEX  = { Right = 101851254 }
 
--- подъём левой ноги: доля длины ноги вверх по оси (больше = выше)
-local LEFT_LIFT = 0.8
+-- подъём левой ноги: доля длины ноги вверх по оси (0.5 = верх ровно в бедре)
+local LEFT_LIFT = 0.55
 
 local LEG_RES = { done = false, mesh = nil, tex = nil }
 
@@ -852,7 +854,7 @@ local function buildKorbloxLeg(char, side, upper, lower, foot)
     part.BottomSurface = Enum.SurfaceType.Smooth
     part.Parent = getFolder()
 
-    -- левую ногу просто поднимаем вверх по оси ноги
+    -- левую ногу поднимаем вверх по оси ноги
     if side == "Left" then
         part.CFrame = baseCF * CFrame.new(0, len * LEFT_LIFT, 0)
     end
@@ -1010,19 +1012,86 @@ local function setNoClip(char, on)
     if mine then pcall(unstick, mine) end
 end
 
-task.spawn(function()
-    while true do
-        task.wait(0.1)
-        if CONFIG.noclip then
-            local c = LP.Character
-            if c and not S.noclipLock then
-                for _, d in ipairs(c:GetDescendants()) do
-                    if d:IsA("BasePart") and d.CanCollide then noclipOne(d, true) end
-                end
+-- держим ноклип каждый кадр: анти-чит не успевает вернуть коллизию
+track(RunS.RenderStepped:Connect(function()
+    if not CONFIG.noclip then return end
+    if S.noclipLock then return end
+    local c = LP.Character
+    if not c then return end
+    for _, d in ipairs(c:GetChildren()) do
+        if d:IsA("BasePart") and d.CanCollide then noclipOne(d, true) end
+    end
+    for _, acc in ipairs(c:GetChildren()) do
+        if acc:IsA("Accessory") or acc:IsA("Hat") then
+            for _, d in ipairs(acc:GetDescendants()) do
+                if d:IsA("BasePart") and d.CanCollide then noclipOne(d, true) end
             end
         end
     end
-end)
+end))
+
+-- ============================== спидхак ==============================
+
+local function speedHum()
+    local char = LP.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if not hum or hum.Health <= 0 then return nil, nil end
+    local root = hum.RootPart
+    if not root then return nil, nil end
+    return hum, root
+end
+
+local function applySpeed(on)
+    if on then
+        local hum = speedHum()
+        if hum then
+            if S.speedSaved == nil then S.speedSaved = hum.WalkSpeed end
+            S.speedWrite = true
+            pcall(function() hum.WalkSpeed = S.speedVal end)
+            S.speedWrite = false
+        end
+    else
+        local hum = speedHum()
+        if hum then
+            S.speedWrite = true
+            pcall(function() hum.WalkSpeed = S.speedSaved or 16 end)
+            S.speedWrite = false
+            local root = hum.RootPart
+            if root then
+                pcall(function()
+                    local v = root.AssemblyLinearVelocity
+                    root.AssemblyLinearVelocity = Vector3.new(0, v.Y, 0)
+                end)
+            end
+        end
+        S.speedSaved = nil
+    end
+    S.speedOn = on
+end
+
+track(RunS.RenderStepped:Connect(function()
+    if not S.speedOn then return end
+    local hum, root = speedHum()
+    if not hum then return end
+
+    if hum.WalkSpeed ~= S.speedVal and not S.speedWrite then
+        S.speedWrite = true
+        pcall(function() hum.WalkSpeed = S.speedVal end)
+        S.speedWrite = false
+    end
+
+    if S.speedMode ~= "walkspeed" then
+        local mv = hum.MoveDirection
+        if mv.Magnitude > 0.1 then
+            local want = mv.Unit * S.speedVal
+            local v = root.AssemblyLinearVelocity
+            local horiz = Vector3.new(v.X, 0, v.Z)
+            if (horiz - want).Magnitude > 0.6 then
+                pcall(function() root.AssemblyLinearVelocity = Vector3.new(want.X, v.Y, want.Z) end)
+            end
+        end
+    end
+end))
 
 -- ============================== защита ==============================
 
@@ -2047,6 +2116,12 @@ local function watchChar(char)
         task.delay(d, enforce)
     end
 
+    if S.speedOn then
+        task.delay(0.3, function()
+            if S.speedOn then pcall(applySpeed, true) end
+        end)
+    end
+
     if S.accCurrent ~= 0 and not S.accTemplate then
         task.delay(0.5, function()
             if S.accCurrent ~= 0 and not S.accTemplate and S.accState ~= "loading" then
@@ -2972,6 +3047,45 @@ local function build()
     end, 0.05, function(v) return tostring(math.floor(v * 100 + 0.5)) .. "%" end)
 
     S.panel = S.pages.move
+    section("СКОРОСТЬ")
+    S.setSpeed = row("Спидхак", S.speedOn, function(v)
+        applySpeed(v)
+        status(v and "скорость: " .. tostring(S.speedVal) or "скорость: обычная")
+    end)
+    slider("Скорость", 16, 250, S.speedVal, function(v)
+        S.speedVal = v
+        if S.speedOn then
+            local hum = speedHum()
+            if hum then
+                S.speedWrite = true
+                pcall(function() hum.WalkSpeed = v end)
+                S.speedWrite = false
+            end
+        end
+    end, 1)
+    local modeBox = gridBox(1, 3)
+    local modeChips = {}
+    local function paintMode()
+        for k, b in pairs(modeChips) do
+            if k == S.speedMode then
+                b.BackgroundColor3 = ACCENT
+                b.TextColor3 = BG
+            else
+                b.BackgroundColor3 = ROW
+                b.TextColor3 = TEXT
+            end
+        end
+    end
+    for _, m in ipairs({ { id = "both", t = "Обход" }, { id = "walkspeed", t = "WalkSpeed" }, { id = "velocity", t = "Импульс" } }) do
+        local b = chip(modeBox, m.t, function()
+            S.speedMode = m.id
+            paintMode()
+            status("режим: " .. m.t)
+        end)
+        modeChips[m.id] = b
+    end
+    paintMode()
+
     section("ПРЫЖОК")
     S.setInf = row("Бесконечный прыжок", CONFIG.infJump, function(v)
         CONFIG.infJump = v
@@ -3123,6 +3237,7 @@ local function build()
         print("[Sleep] голова:", hd and (hd.Name .. " / " .. hd.ClassName) or "нет", "| приварен:", tostring(S.accHandle ~= nil and S.accHandle:FindFirstChild("SleepAccWeld") ~= nil))
         print("[Sleep] защита:", tostring(S.protectParts), "здоровье:", tostring(S.godHealth))
         print("[Sleep] ноклип:", tostring(CONFIG.noclip), "частей:", #S.noclipSaved)
+        print("[Sleep] спидхак:", tostring(S.speedOn), "режим:", S.speedMode, "значение:", tostring(S.speedVal), "| walkspeed:", tostring(hum and hum.WalkSpeed))
         print("[Sleep] частей в папке:", S.partsFolder and #S.partsFolder:GetChildren() or 0)
         print("[Sleep] fps:", tostring(S.boost), "частиц убито:", #S.killedParts)
         print("[Sleep] третье лицо:", tostring(S.thirdPerson), "зум:", tostring(LP.CameraMinZoomDistance), "-", tostring(LP.CameraMaxZoomDistance))
@@ -3147,6 +3262,7 @@ local function build()
         if S.setBoost then S.setBoost(false) end
         if S.setInf then S.setInf(false) end
         if S.setAura then S.setAura(false) end
+        if S.setSpeed then S.setSpeed(false) end
         if S.setNoClip then S.setNoClip(false) end
         if S.setHudRow then S.setHudRow(false) end
         if S.setThird then S.setThird(false) end
