@@ -1,4 +1,4 @@
--- Sleepscript
+-- Sleepscript -- хуй
 
 print("[Sleep] старт")
 
@@ -65,9 +65,6 @@ local Lighting = ref(game:GetService("Lighting"))
 local RunS     = ref(game:GetService("RunService"))
 local CAS      = ref(game:GetService("ContextActionService"))
 local Stats    = ref(game:GetService("Stats"))
-local SoundS   = nil
-pcall(function() SoundS = ref(game:GetService("SoundService")) end)
-if not SoundS then pcall(function() SoundS = game:GetService("SoundService") end) end
 local WS       = ref(workspace)
 local LP       = Players.LocalPlayer
 local waitedLP = 0
@@ -129,7 +126,7 @@ local S = {
     statusLabel = nil, statusToken = 0,
 
     setHeadless = nil, setKorR = nil, setKorL = nil, setForce = nil, setBoost = nil, setInf = nil,
-    setAura = nil, setNoClip = nil, setHudRow = nil, setSoundRow = nil,
+    setAura = nil, setNoClip = nil, setHudRow = nil, setThird = nil,
 
     scanCache = {}, scanAt = 0, tmpList = {}, tmpSeen = {},
 
@@ -137,11 +134,11 @@ local S = {
 
     fovTarget = 70, fovWriting = false,
 
+    thirdPerson = false, camMode = nil, camMin = nil, camMax = nil,
+
     enfAcc = 0, bound = false,
 
     watched = {}, lastChar = nil,
-
-    sndOn = true, sndId = "rbxasset://sounds/electronicpingshort.wav", sndVol = 0.45, lastBind = 0,
 }
 S.hooked = setmetatable({}, { __mode = "k" })
 S.watched = setmetatable({}, { __mode = "k" })
@@ -213,39 +210,6 @@ local function stealthGui(g)
     if prot then pcall(prot, g) end
     if h then if pcall(function() g.Parent = h end) then return true end end
     return pcall(function() g.Parent = game:GetService("CoreGui") end)
-end
-
--- ============================== звук бинда ==============================
-
-local function normalizeId(id)
-    if not id then return nil end
-    id = tostring(id):gsub("%s", "")
-    if id == "" then return nil end
-    if id:match("^%d+$") then return "rbxassetid://" .. id end
-    if id:match("^rbxasset") then return id end
-    return nil
-end
-
-local function playBindSound()
-    if not S.sndOn then return end
-    local src = normalizeId(S.sndId)
-    if not src then return end
-    local s = Instance.new("Sound")
-    s.Name = "SleepBindSound"
-    s.SoundId = src
-    s.Volume = S.sndVol
-    pcall(function() s.Parent = SoundS or game:GetService("SoundService") end)
-    pcall(function()
-        if SoundS and SoundS.PlayLocalSound then SoundS:PlayLocalSound(s) else s:Play() end
-    end)
-    task.delay(4, function() pcall(function() s:Destroy() end) end)
-end
-
-local function bindSound()
-    local now = os.clock()
-    if now - S.lastBind < 0.08 then return end
-    S.lastBind = now
-    pcall(playBindSound)
 end
 
 -- ============================== поиск целей ==============================
@@ -721,6 +685,9 @@ local LEG_R_TEX  = "rbxassetid://101851254"
 local LEG_MESH = { Right = 101851696 }
 local LEG_TEX  = { Right = 101851254 }
 
+-- доля длины ноги, на которую поднимается левый коробокс (страховка, если замер меша не сработал)
+local LEFT_LIFT = 0.5
+
 local LEG_RES = { done = false, mesh = nil, tex = nil }
 
 -- левая нога: достаём настоящий меш и текстуру из самого ассета 139607673
@@ -867,7 +834,8 @@ local function buildKorbloxLeg(char, side, upper, lower, foot)
     sm.MeshId = mesh
     if tex and tex ~= "" then sm.TextureId = tex end
     part.Size = Vector3.new(sx, len, w)
-    part.CFrame = CFrame.lookAt(mid, mid + upper.CFrame.RightVector, up)
+    local baseCF = CFrame.lookAt(mid, mid + upper.CFrame.RightVector, up)
+    part.CFrame = baseCF
     part.Anchored = false
     part.CanCollide = false
     part.CanQuery = false
@@ -878,6 +846,29 @@ local function buildKorbloxLeg(char, side, upper, lower, foot)
     part.TopSurface = Enum.SurfaceType.Smooth
     part.BottomSurface = Enum.SurfaceType.Smooth
     part.Parent = getFolder()
+
+    -- левый меш сидит от своей точки привязки не так, как правый:
+    -- меряем его геометрию и центрируем по оси ноги, чтобы встал как правая korblox-нога
+    if side == "Left" then
+        local keep = part.Parent
+        local bbCF = nil
+        local okBB = pcall(function()
+            local holder = Instance.new("Model")
+            part.Parent = holder
+            bbCF = holder:GetBoundingBox()
+        end)
+        if part.Parent ~= keep then pcall(function() part.Parent = keep end) end
+        local lift = nil
+        if okBB and bbCF then
+            local off = baseCF:PointToObjectSpace(bbCF.Position)
+            lift = Vector3.new(off.X, off.Y, off.Z)
+        end
+        if lift and lift.Magnitude > 1e-3 then
+            part.CFrame = baseCF * CFrame.new(-lift)
+        else
+            part.CFrame = baseCF * CFrame.new(0, len * LEFT_LIFT, 0)
+        end
+    end
 
     local weld = Instance.new("WeldConstraint")
     weld.Part0 = part
@@ -1571,6 +1562,37 @@ track(WS:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
     applyFov()
 end))
 
+-- ============================== третье лицо ==============================
+
+local THIRD_ZOOM = 12
+
+local function applyThirdPerson(on)
+    if on then
+        if S.camMode == nil then
+            S.camMode = LP.CameraMode
+            S.camMin = LP.CameraMinZoomDistance
+            S.camMax = LP.CameraMaxZoomDistance
+        end
+        pcall(function() LP.CameraMode = Enum.CameraMode.Classic end)
+        pcall(function()
+            LP.CameraMinZoomDistance = THIRD_ZOOM
+            if LP.CameraMaxZoomDistance < THIRD_ZOOM + 2 then
+                LP.CameraMaxZoomDistance = THIRD_ZOOM + 2
+            end
+        end)
+    else
+        if S.camMode ~= nil then
+            pcall(function()
+                LP.CameraMode = S.camMode
+                LP.CameraMinZoomDistance = S.camMin
+                LP.CameraMaxZoomDistance = S.camMax
+            end)
+        end
+        S.camMode, S.camMin, S.camMax = nil, nil, nil
+    end
+    S.thirdPerson = on
+end
+
 -- ============================== прыжок ==============================
 
 local function holdingJump()
@@ -1987,6 +2009,11 @@ local function enforce()
         elseif S.accState == "failed" and os.clock() - S.accFailAt > 3 then
             loadAccAsync(S.accCurrent)
         end
+    end
+
+    if S.thirdPerson then
+        if LP.CameraMode ~= Enum.CameraMode.Classic then pcall(function() LP.CameraMode = Enum.CameraMode.Classic end) end
+        if LP.CameraMinZoomDistance < THIRD_ZOOM - 0.5 then pcall(function() LP.CameraMinZoomDistance = THIRD_ZOOM end) end
     end
 
     pcall(applyFov)
@@ -2836,7 +2863,7 @@ local function build()
     foot.Parent = shell
 
     S.statusLabel = Instance.new("TextLabel")
-    S.statusLabel.Size = UDim2.new(1, -70, 1, 0)
+    S.statusLabel.Size = UDim2.new(1, -108, 1, 0)
     S.statusLabel.Position = UDim2.fromOffset(6, 0)
     S.statusLabel.BackgroundTransparency = 1
     S.statusLabel.Font = Enum.Font.GothamBold
@@ -2848,14 +2875,14 @@ local function build()
     S.statusLabel.Parent = foot
 
     local hint = Instance.new("TextLabel")
-    hint.Size = UDim2.fromOffset(64, 14)
-    hint.Position = UDim2.new(1, -70, 0, 0)
+    hint.Size = UDim2.fromOffset(96, 14)
+    hint.Position = UDim2.new(1, -102, 0, 0)
     hint.BackgroundTransparency = 1
     hint.Font = Enum.Font.GothamBold
     hint.TextSize = 9
     hint.TextColor3 = SUB
     hint.TextXAlignment = Enum.TextXAlignment.Right
-    hint.Text = "Z - меню"
+    hint.Text = "Z меню · X камера"
     hint.Parent = foot
 
     S.panel = S.pages.look
@@ -2979,26 +3006,10 @@ local function build()
         S.fovTarget = v
         applyFov()
     end, 1)
-    section("ЦВЕТ")
-    local setB, setC, setG
-    setB = slider("Яркость", -0.4, 0.4, S.bright, function(v)
-        S.bright = v
-        applyGrade()
-    end, 0.05, function(v) return string.format("%.2f", v) end)
-    setC = slider("Контрастность", -0.4, 0.4, S.contrast, function(v)
-        S.contrast = v
-        applyGrade()
-    end, 0.05, function(v) return string.format("%.2f", v) end)
-    setG = slider("Гамма", 0.6, 1.8, S.gamma, function(v)
-        S.gamma = v
-        applyGrade()
-    end, 0.05, function(v) return string.format("%.2f", v) end)
-    button("Сбросить цвет", function()
-        resetGrade()
-        pcall(setB, S.bright)
-        pcall(setC, S.contrast)
-        pcall(setG, S.gamma)
-        status("цвет сброшен")
+    section("ТРЕТЬЕ ЛИЦО")
+    S.setThird = row("Третье лицо (X)", S.thirdPerson, function(v)
+        applyThirdPerson(v)
+        status(v and "камера: третье лицо" or "камера: обычная")
     end)
 
     local skyPage = S.pages.sky
@@ -3060,25 +3071,6 @@ local function build()
             twe(S.hudFrame, 0.2, { Position = UDim2.fromOffset(vp.X - 152, 70) })
         end
         status("позиция HUD сброшена")
-    end)
-    section("ЗВУК БИНДА")
-    S.setSoundRow = row("Звук при нажатии Z", S.sndOn, function(v)
-        S.sndOn = v
-        status(v and "звук включён" or "звук выключен")
-        if v then bindSound() end
-    end)
-    textbox("ID звука", S.sndId, function(t)
-        S.sndId = t
-        local nid = normalizeId(t)
-        status(nid and ("звук: " .. tostring(nid)) or "неверный id", nid and OKC or BAD)
-        bindSound()
-    end)
-    slider("Громкость", 0, 1, S.sndVol, function(v) S.sndVol = v end, 0.05, function(v)
-        return tostring(math.floor(v * 100 + 0.5)) .. "%"
-    end)
-    button("Проверить звук", function()
-        bindSound()
-        status("звук проигран")
     end)
     section("КОЛЛИЗИИ")
     S.setNoClip = row("Ноклип", CONFIG.noclip, function(v)
@@ -3145,9 +3137,8 @@ local function build()
         print("[Sleep] ноклип:", tostring(CONFIG.noclip), "частей:", #S.noclipSaved)
         print("[Sleep] частей в папке:", S.partsFolder and #S.partsFolder:GetChildren() or 0)
         print("[Sleep] fps:", tostring(S.boost), "частиц убито:", #S.killedParts)
-        print("[Sleep] цвет: яркость", S.bright, "контраст", S.contrast, "гамма", S.gamma)
+        print("[Sleep] третье лицо:", tostring(S.thirdPerson), "зум:", tostring(LP.CameraMinZoomDistance), "-", tostring(LP.CameraMaxZoomDistance))
         print("[Sleep] FOV:", tostring(S.fovTarget), "небо:", S.skyMode, "HUD:", tostring(S.hudOn))
-        print("[Sleep] звук:", tostring(S.sndOn), "id:", S.sndId)
         status("диагностика в консоли")
     end)
     button("Убрать всё", function()
@@ -3170,6 +3161,7 @@ local function build()
         if S.setAura then S.setAura(false) end
         if S.setNoClip then S.setNoClip(false) end
         if S.setHudRow then S.setHudRow(false) end
+        if S.setThird then S.setThird(false) end
         pcall(restoreNoclip)
         pcall(clearHazards)
         syncFps()
@@ -3213,6 +3205,7 @@ local function build()
         pcall(function() RunS:UnbindFromRenderStep("SleepEnforce") end)
         pcall(function() CAS:UnbindAction("SleepMenu") end)
         pcall(function() CAS:UnbindAction("SleepHud") end)
+        pcall(function() CAS:UnbindAction("SleepThird") end)
         pcall(clearAura)
         pcall(restoreNoclip)
         if S.gradeFx then pcall(function() S.gradeFx:Destroy() end) end
@@ -3237,7 +3230,6 @@ pcall(function()
         if state ~= Enum.UserInputState.Begin then return Enum.ContextActionResult.Pass end
         if UIS:GetFocusedTextBox() then return Enum.ContextActionResult.Pass end
         if input.KeyCode == Enum.KeyCode.Z then
-            bindSound()
             setOpen()
             return Enum.ContextActionResult.Sink
         end
@@ -3257,12 +3249,25 @@ pcall(function()
     end, false, Enum.ContextActionPriority.High.Value, Enum.KeyCode.H)
 end)
 
+pcall(function()
+    CAS:BindActionAtPriority("SleepThird", function(_, state, input)
+        if state ~= Enum.UserInputState.Begin then return Enum.ContextActionResult.Pass end
+        if UIS:GetFocusedTextBox() then return Enum.ContextActionResult.Pass end
+        if input.KeyCode == Enum.KeyCode.X then
+            if S.setThird then S.setThird(not S.thirdPerson) else applyThirdPerson(not S.thirdPerson) end
+            return Enum.ContextActionResult.Sink
+        end
+        return Enum.ContextActionResult.Pass
+    end, false, Enum.ContextActionPriority.High.Value, Enum.KeyCode.X)
+end)
+
 track(UIS.InputBegan:Connect(function(input, gp)
     if gp then return end
     if UIS:GetFocusedTextBox() then return end
     if input.KeyCode == Enum.KeyCode.Z then
-        bindSound()
         setOpen()
+    elseif input.KeyCode == Enum.KeyCode.X then
+        if S.setThird then S.setThird(not S.thirdPerson) else applyThirdPerson(not S.thirdPerson) end
     end
 end))
 
