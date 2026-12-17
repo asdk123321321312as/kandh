@@ -1,6 +1,6 @@
 -- Sleepscript
 
-print("[Sleep] старт")
+print("[Sleep] старт") -- хуй
 
 local function showFatal(msg)
     pcall(function() warn("[Sleep] " .. tostring(msg)) end)
@@ -90,7 +90,7 @@ local BAD     = Color3.fromRGB(235, 95, 95)
 local SPARK = "rbxasset://textures/particles/sparkles_main.dds"
 local SMOKE = "rbxasset://textures/particles/smoke_main.dds"
 
-local CONFIG = { korbloxRight = false, korbloxLeft = false, headless = false, force = false, infJump = false, jumpLimit = -1, noclip = false }
+local CONFIG = { korbloxRight = false, headless = false, force = false, infJump = false, jumpLimit = -1, noclip = false }
 
 -- ============ ВСЁ СОСТОЯНИЕ В ОДНОЙ ТАБЛИЦЕ ============
 local S = {
@@ -127,7 +127,7 @@ local S = {
     gui = nil, panel = nil, shell = nil, open = false, pages = {}, tabBtns = {}, activeTab = nil,
     statusLabel = nil, statusToken = 0,
 
-    setHeadless = nil, setKorR = nil, setKorL = nil, setForce = nil, setBoost = nil, setInf = nil,
+    setHeadless = nil, setKorR = nil, setForce = nil, setBoost = nil, setInf = nil,
     setAura = nil, setNoClip = nil, setHudRow = nil, setThird = nil, setSpeed = nil,
 
     scanCache = {}, scanAt = 0, tmpList = {}, tmpSeen = {},
@@ -680,124 +680,69 @@ local function reAcc()
     end
 end
 
--- ============================== коробокс ==============================
+-- ============================== коробокс (правая нога) ==============================
 
-local LEG_SIDES = { "Right", "Left" }
-
-local LEG_ITEM_LEFT = 139607673
 local LEG_R_MESH = "rbxassetid://101851696"
 local LEG_R_TEX  = "rbxassetid://101851254"
 
--- правая нога: как в исходном скрипте
-local LEG_MESH = { Right = 101851696 }
-local LEG_TEX  = { Right = 101851254 }
-
--- подъём левой ноги: доля длины ноги вверх по оси (0.5 = верх ровно в бедре)
-local LEFT_LIFT = 0.55
-
-local LEG_RES = { done = false, mesh = nil, tex = nil }
-
--- левая нога: достаём настоящий меш и текстуру из самого ассета 139607673
-local function resolveLeft()
-    if LEG_RES.done then return LEG_RES end
-    LEG_RES.done = true
-    local ok, objs = pcall(function() return game:GetObjects("rbxassetid://" .. tostring(LEG_ITEM_LEFT)) end)
-    if ok and objs then
-        for _, o in ipairs(objs) do
-            local sm = o:FindFirstChildWhichIsA("SpecialMesh", true)
-            if sm and sm.MeshId ~= "" and sm.MeshId ~= "rbxassetid://" then
-                LEG_RES.mesh = sm.MeshId
-                LEG_RES.tex = sm.TextureId
-                return LEG_RES
-            end
-            local mp = o:FindFirstChildWhichIsA("MeshPart", true)
-            if mp and mp.MeshId ~= "" and mp.MeshId ~= "rbxassetid://" then
-                LEG_RES.mesh = mp.MeshId
-                LEG_RES.tex = mp.TextureID
-                return LEG_RES
-            end
-        end
-    end
-    return LEG_RES
-end
-
-local function bodyPartFor(side)
-    if side == "Left" then return Enum.BodyPart.LeftLeg end
-    return Enum.BodyPart.RightLeg
-end
-
-local function meshNameFor(side)
-    if side == "Left" then return "SleepKorbloxL" end
-    return "SleepKorbloxR"
-end
-
-local function partNameFor(side)
-    if side == "Left" then return "SleepKorbloxLegL" end
-    return "SleepKorbloxLegR"
-end
-
-local function legOn(side)
-    if side == "Left" then return CONFIG.korbloxLeft end
-    return CONFIG.korbloxRight
-end
-
-local function findLegPartsSide(char, side)
-    local upper = char:FindFirstChild(side .. "UpperLeg") or char:FindFirstChild(side .. " Leg") or char:FindFirstChild(side .. "Leg")
+local function findRightLeg(char)
+    local upper = char:FindFirstChild("RightUpperLeg") or char:FindFirstChild("Right Leg") or char:FindFirstChild("RightLeg")
     if not upper then
         for _, d in ipairs(char:GetChildren()) do
-            if d:IsA("BasePart") and d.Name:match("^" .. side .. ".*[Uu]pper.*Leg$") then upper = d break end
+            if d:IsA("BasePart") and d.Name:match("^Right.*[Uu]pper.*Leg$") then upper = d break end
         end
     end
     if not upper then
         for _, d in ipairs(char:GetChildren()) do
-            if d:IsA("BasePart") and d.Name:match("^" .. side .. ".*Leg$") then upper = d break end
+            if d:IsA("BasePart") and d.Name:match("^Right.*Leg$") then upper = d break end
         end
     end
-    local lower = char:FindFirstChild(side .. "LowerLeg") or char:FindFirstChild(side .. " Lower Leg")
-    local foot  = char:FindFirstChild(side .. "Foot") or char:FindFirstChild(side .. " Foot")
+    local lower = char:FindFirstChild("RightLowerLeg") or char:FindFirstChild("Right Lower Leg")
+    local foot  = char:FindFirstChild("RightFoot") or char:FindFirstChild("Right Foot")
     return upper, lower, foot
 end
 
-local function findKorbloxPart(char, side)
+local function findKorbloxPart(char)
     if not S.partsFolder or not S.partsFolder.Parent then return nil end
-    local want = partNameFor(side)
     for _, p in ipairs(S.partsFolder:GetChildren()) do
-        if p:IsA("BasePart") and p.Name == want then
+        if p:IsA("BasePart") and p.Name == "SleepKorbloxLegR" then
             local w = p:FindFirstChildWhichIsA("WeldConstraint")
             if w and w.Part1 and w.Part1:IsDescendantOf(char) then return p end
         end
     end
 end
 
-local function korbloxSideOk(char, side)
-    if side == "Right" and char:FindFirstChild(meshNameFor(side)) then return true end
-    return findKorbloxPart(char, side) ~= nil
+local function korbloxOk(char)
+    if not char then return false end
+    if char:FindFirstChild("SleepKorbloxR") then return true end
+    return findKorbloxPart(char) ~= nil
 end
 
-local function clearKorbloxSide(char, side)
+local function clearKorblox(char)
     if not char then return end
-    local cm = char:FindFirstChild(meshNameFor(side))
+    local cm = char:FindFirstChild("SleepKorbloxR")
     if cm then pcall(function() cm:Destroy() end) end
-    local p = findKorbloxPart(char, side)
+    local p = findKorbloxPart(char)
     if p then pcall(function() p:Destroy() end) end
-    local upper, lower, foot = findLegPartsSide(char, side)
+    local upper, lower, foot = findRightLeg(char)
     setHidden(upper, false)
     setHidden(lower, false)
     setHidden(foot, false)
-    local s = S.savedCharMesh[char]
-    if s and s[side] then
-        local d = s[side]
-        s[side] = nil
+    local saved = S.savedCharMesh[char]
+    if saved then
+        S.savedCharMesh[char] = nil
         local m = Instance.new("CharacterMesh")
         m.Name = "SleepKorbloxRestore"
-        m.BodyPart = bodyPartFor(side)
-        m.MeshId = d.mesh
-        m.OverlayTextureId = d.tex
+        m.BodyPart = Enum.BodyPart.RightLeg
+        m.MeshId = saved.mesh
+        m.OverlayTextureId = saved.tex
         m.Parent = char
     end
+    S.charMode[char] = nil
+    S.cmTries[char] = nil
 end
 
-local function buildKorbloxLeg(char, side, upper, lower, foot)
+local function buildKorbloxLeg(char, upper, lower, foot)
     local top = upper.CFrame * CFrame.new(0, upper.Size.Y / 2, 0)
     local bottom
     if foot and foot:IsA("BasePart") then
@@ -814,35 +759,14 @@ local function buildKorbloxLeg(char, side, upper, lower, foot)
     local mid = (a + b) / 2
     local w = math.clamp(math.max(upper.Size.X, upper.Size.Z) * 1.05, 0.3, 1.2)
 
-    local mesh, tex, mirror
-    if side == "Left" then
-        local r = resolveLeft()
-        if r.mesh then
-            mesh = r.mesh
-            tex = r.tex
-            mirror = false
-        else
-            mesh = LEG_R_MESH
-            tex = LEG_R_TEX
-            mirror = true
-        end
-    else
-        mesh = LEG_R_MESH
-        tex = LEG_R_TEX
-        mirror = false
-    end
-
-    local sx = mirror and -w or w
-
     local part = Instance.new("Part")
-    part.Name = partNameFor(side)
+    part.Name = "SleepKorbloxLegR"
     local sm = Instance.new("SpecialMesh", part)
     sm.MeshType = Enum.MeshType.FileMesh
-    sm.MeshId = mesh
-    if tex and tex ~= "" then sm.TextureId = tex end
-    part.Size = Vector3.new(sx, len, w)
-    local baseCF = CFrame.lookAt(mid, mid + upper.CFrame.RightVector, up)
-    part.CFrame = baseCF
+    sm.MeshId = LEG_R_MESH
+    sm.TextureId = LEG_R_TEX
+    part.Size = Vector3.new(w, len, w)
+    part.CFrame = CFrame.lookAt(mid, mid + upper.CFrame.RightVector, up)
     part.Anchored = false
     part.CanCollide = false
     part.CanQuery = false
@@ -854,11 +778,6 @@ local function buildKorbloxLeg(char, side, upper, lower, foot)
     part.BottomSurface = Enum.SurfaceType.Smooth
     part.Parent = getFolder()
 
-    -- левую ногу поднимаем вверх по оси ноги
-    if side == "Left" then
-        part.CFrame = baseCF * CFrame.new(0, len * LEFT_LIFT, 0)
-    end
-
     local weld = Instance.new("WeldConstraint")
     weld.Part0 = part
     weld.Part1 = upper
@@ -869,66 +788,45 @@ local function buildKorbloxLeg(char, side, upper, lower, foot)
     setHidden(foot, true)
 end
 
-local function applyKorbloxSide(char, side, on)
+local function applyKorbloxRight(char, on)
     if not char then return end
     local hum = char:FindFirstChildOfClass("Humanoid")
     if not hum then return end
 
     if not on then
-        clearKorbloxSide(char, side)
-        if S.charMode[char] then S.charMode[char][side] = nil end
-        if S.cmTries[char] then S.cmTries[char][side] = nil end
+        clearKorblox(char)
         return
     end
-    if korbloxSideOk(char, side) then return end
+    if korbloxOk(char) then return end
 
-    -- левая всегда частью: CharacterMesh не умеет её меш
-    if side == "Left" then
-        local upper, lower, foot = findLegPartsSide(char, side)
-        if not upper then return end
-        buildKorbloxLeg(char, side, upper, lower, foot)
-        return
-    end
-
-    S.charMode[char] = S.charMode[char] or {}
-    S.cmTries[char] = S.cmTries[char] or {}
-    local mode = S.charMode[char][side]
+    local mode = S.charMode[char]
 
     if hum.RigType == Enum.HumanoidRigType.R6 and mode ~= "weld" then
-        S.cmTries[char][side] = (S.cmTries[char][side] or 0) + 1
-        if S.cmTries[char][side] > 5 then
-            S.charMode[char][side] = "weld"
+        S.cmTries[char] = (S.cmTries[char] or 0) + 1
+        if S.cmTries[char] > 5 then
+            S.charMode[char] = "weld"
             S.weldMode = true
         else
             for _, d in ipairs(char:GetChildren()) do
-                if d:IsA("CharacterMesh") and d.BodyPart == bodyPartFor(side) and not d.Name:match("^SleepKorblox") then
-                    S.savedCharMesh[char] = S.savedCharMesh[char] or {}
-                    S.savedCharMesh[char][side] = { mesh = d.MeshId, tex = d.OverlayTextureId }
+                if d:IsA("CharacterMesh") and d.BodyPart == Enum.BodyPart.RightLeg and not d.Name:match("^SleepKorblox") then
+                    S.savedCharMesh[char] = { mesh = d.MeshId, tex = d.OverlayTextureId }
                     pcall(function() d:Destroy() end)
                     break
                 end
             end
             local m = Instance.new("CharacterMesh")
-            m.Name = meshNameFor(side)
-            m.BodyPart = bodyPartFor(side)
-            m.MeshId = LEG_MESH[side]
-            m.OverlayTextureId = LEG_TEX[side]
+            m.Name = "SleepKorbloxR"
+            m.BodyPart = Enum.BodyPart.RightLeg
+            m.MeshId = LEG_R_MESH
+            m.OverlayTextureId = LEG_R_TEX
             m.Parent = char
             return
         end
     end
 
-    local upper, lower, foot = findLegPartsSide(char, side)
+    local upper, lower, foot = findRightLeg(char)
     if not upper then return end
-    buildKorbloxLeg(char, side, upper, lower, foot)
-end
-
-local function applyKorblox(char, on)
-    for _, side in ipairs(LEG_SIDES) do
-        local want = on
-        if want == nil then want = legOn(side) end
-        applyKorbloxSide(char, side, want)
-    end
+    buildKorbloxLeg(char, upper, lower, foot)
 end
 
 local function cleanupParts(list)
@@ -1069,29 +967,49 @@ local function applySpeed(on)
     S.speedOn = on
 end
 
-track(RunS.RenderStepped:Connect(function()
+-- основной шаг движения: пишется поздно, чтобы перебивать контроллеры игр
+local function speedStep(dt)
     if not S.speedOn then return end
     local hum, root = speedHum()
     if not hum then return end
 
-    if hum.WalkSpeed ~= S.speedVal and not S.speedWrite then
-        S.speedWrite = true
-        pcall(function() hum.WalkSpeed = S.speedVal end)
-        S.speedWrite = false
-    end
-
-    if S.speedMode ~= "walkspeed" then
-        local mv = hum.MoveDirection
-        if mv.Magnitude > 0.1 then
-            local want = mv.Unit * S.speedVal
-            local v = root.AssemblyLinearVelocity
-            local horiz = Vector3.new(v.X, 0, v.Z)
-            if (horiz - want).Magnitude > 0.6 then
-                pcall(function() root.AssemblyLinearVelocity = Vector3.new(want.X, v.Y, want.Z) end)
-            end
+    if S.speedMode ~= "cframe" then
+        if hum.WalkSpeed ~= S.speedVal and not S.speedWrite then
+            S.speedWrite = true
+            pcall(function() hum.WalkSpeed = S.speedVal end)
+            S.speedWrite = false
         end
     end
-end))
+
+    local mv = hum.MoveDirection
+    if mv.Magnitude < 0.1 then return end
+    local dir = mv.Unit
+
+    -- прямое перемещение корня: работает там, где скорость гасится игрой
+    if S.speedMode == "cframe" then
+        local cf = root.CFrame
+        root.CFrame = cf + dir * (S.speedVal * dt)
+        local v = root.AssemblyLinearVelocity
+        root.AssemblyLinearVelocity = Vector3.new(0, v.Y, 0)
+        return
+    end
+
+    if S.speedMode == "walkspeed" then return end
+
+    local want = dir * S.speedVal
+    local v = root.AssemblyLinearVelocity
+    local horiz = Vector3.new(v.X, 0, v.Z)
+    if (horiz - want).Magnitude > 0.6 then
+        pcall(function() root.AssemblyLinearVelocity = Vector3.new(want.X, v.Y, want.Z) end)
+    end
+end
+
+local speedBoundOk = pcall(function()
+    RunS:BindToRenderStep("SleepSpeed", Enum.RenderPriority.Last.Value - 3, speedStep)
+end)
+if not speedBoundOk then
+    track(RunS.RenderStepped:Connect(speedStep))
+end
 
 -- ============================== защита ==============================
 
@@ -2036,12 +1954,11 @@ local function enforce()
     local list = targets()
     local n = #list
 
-    if n > 0 and (CONFIG.headless or CONFIG.korbloxRight or CONFIG.korbloxLeft) then
+    if n > 0 and (CONFIG.headless or CONFIG.korbloxRight) then
         for i = 1, n do
             local char = list[i]
             if CONFIG.headless then pcall(applyHeadless, char, true) end
-            if CONFIG.korbloxRight then pcall(applyKorbloxSide, char, "Right", true) end
-            if CONFIG.korbloxLeft then pcall(applyKorbloxSide, char, "Left", true) end
+            if CONFIG.korbloxRight then pcall(applyKorbloxRight, char, true) end
         end
     end
 
@@ -2142,11 +2059,8 @@ local function watchChar(char)
 
     track(char.ChildAdded:Connect(function(d)
         if not d:IsA("CharacterMesh") then return end
-        local side
-        if d.BodyPart == Enum.BodyPart.RightLeg then side = "Right"
-        elseif d.BodyPart == Enum.BodyPart.LeftLeg then side = "Left"
-        else return end
-        if not legOn(side) then return end
+        if d.BodyPart ~= Enum.BodyPart.RightLeg then return end
+        if not CONFIG.korbloxRight then return end
         if d.Name:match("^SleepKorblox") then return end
         pcall(function() d:Destroy() end)
         task.defer(enforce)
@@ -2962,17 +2876,9 @@ local function build()
         CONFIG.korbloxRight = v
         if v and not CONFIG.force and S.setForce then S.setForce(true) end
         for i = 1, #targets() do
-            pcall(applyKorbloxSide, S.tmpList[i], "Right", v)
+            pcall(applyKorbloxRight, S.tmpList[i], v)
         end
         status(v and "правая нога: korblox" or "правая нога: обычная")
-    end)
-    S.setKorL = row("Korblox левая нога", CONFIG.korbloxLeft, function(v)
-        CONFIG.korbloxLeft = v
-        if v and not CONFIG.force and S.setForce then S.setForce(true) end
-        for i = 1, #targets() do
-            pcall(applyKorbloxSide, S.tmpList[i], "Left", v)
-        end
-        status(v and "левая нога: korblox" or "левая нога: обычная")
     end)
     S.setForce = row("Жёсткая фиксация", CONFIG.force, function(v)
         CONFIG.force = v
@@ -3063,7 +2969,7 @@ local function build()
             end
         end
     end, 1)
-    local modeBox = gridBox(1, 3)
+    local modeBox = gridBox(1, 4)
     local modeChips = {}
     local function paintMode()
         for k, b in pairs(modeChips) do
@@ -3076,11 +2982,20 @@ local function build()
             end
         end
     end
-    for _, m in ipairs({ { id = "both", t = "Обход" }, { id = "walkspeed", t = "WalkSpeed" }, { id = "velocity", t = "Импульс" } }) do
+    for _, m in ipairs({
+        { id = "both", t = "Обход" },
+        { id = "velocity", t = "Импульс" },
+        { id = "cframe", t = "CFrame" },
+        { id = "walkspeed", t = "WalkSpeed" },
+    }) do
         local b = chip(modeBox, m.t, function()
             S.speedMode = m.id
             paintMode()
-            status("режим: " .. m.t)
+            if m.id == "cframe" then
+                status("режим: CFrame (Evade / Violence District)")
+            else
+                status("режим: " .. m.t)
+            end
         end)
         modeChips[m.id] = b
     end
@@ -3202,10 +3117,9 @@ local function build()
         status("аксессуар переустановлен")
     end)
     button("Переприменить", function()
-        CONFIG.headless, CONFIG.korbloxRight, CONFIG.korbloxLeft, CONFIG.force = true, true, true, true
+        CONFIG.headless, CONFIG.korbloxRight, CONFIG.force = true, true, true
         if S.setHeadless then S.setHeadless(true) end
         if S.setKorR then S.setKorR(true) end
-        if S.setKorL then S.setKorL(true) end
         if S.setForce then S.setForce(true) end
         if S.accCurrent ~= 0 then reAcc() end
 
@@ -3229,8 +3143,7 @@ local function build()
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         print("[Sleep] риг:", hum and hum.RigType.Name or "нет")
         print("[Sleep] weld-режим:", tostring(S.weldMode))
-        print("[Sleep] коробокс: правая", tostring(char and korbloxSideOk(char, "Right")), "левая", tostring(char and korbloxSideOk(char, "Left")))
-        print("[Sleep] левый меш:", LEG_RES.mesh or "фолбэк-зеркало", "| текстура:", LEG_RES.tex or "нет")
+        print("[Sleep] коробокс правая:", tostring(char and korbloxOk(char)))
         print("[Sleep] аура:", tostring(S.auraOn), "стиль:", S.auraStyle, "цель:", S.auraChar and "есть" or "нет")
         print("[Sleep] аксессуар:", S.accCurrent, "| состояние:", S.accState, "| статус:", S.accLast, "| прозрачность:", S.accAlpha)
         local hd = char and headPartOf(char)
@@ -3245,7 +3158,7 @@ local function build()
         status("диагностика в консоли")
     end)
     button("Убрать всё", function()
-        CONFIG.headless, CONFIG.korbloxRight, CONFIG.korbloxLeft, CONFIG.force = false, false, false, false
+        CONFIG.headless, CONFIG.korbloxRight, CONFIG.force = false, false, false
         CONFIG.infJump = false
         CONFIG.noclip = false
         S.auraOn = false
@@ -3257,7 +3170,6 @@ local function build()
         S.boost, S.shadowsOff, S.fxOff, S.partsOff = false, false, false, false
         if S.setHeadless then S.setHeadless(false) end
         if S.setKorR then S.setKorR(false) end
-        if S.setKorL then S.setKorL(false) end
         if S.setForce then S.setForce(false) end
         if S.setBoost then S.setBoost(false) end
         if S.setInf then S.setInf(false) end
@@ -3273,8 +3185,7 @@ local function build()
         local list = targets()
         for i = 1, #list do
             pcall(applyHeadless, list[i], false)
-            pcall(clearKorbloxSide, list[i], "Right")
-            pcall(clearKorbloxSide, list[i], "Left")
+            pcall(clearKorblox, list[i])
         end
         pcall(clearAura)
         pcall(clearAcc)
@@ -3307,6 +3218,7 @@ local function build()
 
     S.gui.Destroying:Connect(function()
         pcall(function() RunS:UnbindFromRenderStep("SleepEnforce") end)
+        pcall(function() RunS:UnbindFromRenderStep("SleepSpeed") end)
         pcall(function() CAS:UnbindAction("SleepMenu") end)
         pcall(function() CAS:UnbindAction("SleepHud") end)
         pcall(function() CAS:UnbindAction("SleepThird") end)
