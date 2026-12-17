@@ -1,6 +1,6 @@
 -- Sleepscript
 
-print("[Sleep] старт") -- хуй
+print("[Sleep] старт")
 
 local function showFatal(msg)
     pcall(function() warn("[Sleep] " .. tostring(msg)) end)
@@ -107,6 +107,10 @@ local S = {
 
     speedOn = false, speedVal = 32, speedMode = "both", speedSaved = nil, speedWrite = false,
 
+    dashOn = false, dashKey = Enum.KeyCode.Q, dashDist = 14, dashCool = 0.6, dashCd = 0,
+    dashActive = false, dashT = 0, dashDur = 0.16, dashSpeed = 0, dashLeft = 0, dashDir = nil,
+    dashCapturing = false, dashKeyBtn = nil,
+
     auraOn = false, auraSize = 1, auraSpeed = 1, auraHue = 0, auraMode = "rainbow",
     auraTint = Color3.fromRGB(152, 132, 255), auraStyle = "ring",
     auraChar = nil, auraParts = nil, auraSpin = nil, auraRoot = nil,
@@ -128,7 +132,7 @@ local S = {
     statusLabel = nil, statusToken = 0,
 
     setHeadless = nil, setKorR = nil, setForce = nil, setBoost = nil, setInf = nil,
-    setAura = nil, setNoClip = nil, setHudRow = nil, setThird = nil, setSpeed = nil,
+    setAura = nil, setNoClip = nil, setHudRow = nil, setThird = nil, setSpeed = nil, setDash = nil,
 
     scanCache = {}, scanAt = 0, tmpList = {}, tmpSeen = {},
 
@@ -351,7 +355,8 @@ end
 local function getFolder()
     if S.partsFolder and S.partsFolder.Parent then return S.partsFolder end
     local f = WS:FindFirstChild("SleepParts")
-    if not f then
+    if not f or not f:IsA("Folder") then
+        if f then f = nil end
         f = Instance.new("Folder")
         f.Name = "SleepParts"
         f.Archivable = true
@@ -682,8 +687,9 @@ end
 
 -- ============================== коробокс (правая нога) ==============================
 
-local LEG_R_MESH = "rbxassetid://101851696"
-local LEG_R_TEX  = "rbxassetid://101851254"
+-- ID как в оригинале: числами, без префикса
+local LEG_R_MESH = 101851696
+local LEG_R_TEX  = 101851254
 
 local function findRightLeg(char)
     local upper = char:FindFirstChild("RightUpperLeg") or char:FindFirstChild("Right Leg") or char:FindFirstChild("RightLeg")
@@ -777,6 +783,7 @@ local function buildKorbloxLeg(char, upper, lower, foot)
     part.TopSurface = Enum.SurfaceType.Smooth
     part.BottomSurface = Enum.SurfaceType.Smooth
     part.Parent = getFolder()
+    if not part.Parent then part.Parent = char end
 
     local weld = Instance.new("WeldConstraint")
     weld.Part0 = part
@@ -970,6 +977,7 @@ end
 -- основной шаг движения: пишется поздно, чтобы перебивать контроллеры игр
 local function speedStep(dt)
     if not S.speedOn then return end
+    if S.dashActive then return end
     local hum, root = speedHum()
     if not hum then return end
 
@@ -1009,6 +1017,135 @@ local speedBoundOk = pcall(function()
 end)
 if not speedBoundOk then
     track(RunS.RenderStepped:Connect(speedStep))
+end
+
+-- ============================== дэш ==============================
+
+local function dashDir()
+    local char = LP.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if not hum then return nil end
+    local mv = hum.MoveDirection
+    local flat = Vector3.new(mv.X, 0, mv.Z)
+    if flat.Magnitude > 0.1 then return flat.Unit end
+    local cam = WS.CurrentCamera
+    if not cam then return nil end
+    local look = cam.CFrame.LookVector
+    flat = Vector3.new(look.X, 0, look.Z)
+    if flat.Magnitude < 0.05 then return nil end
+    return flat.Unit
+end
+
+-- если ноклип выключен — обрезаем рывок перед стеной, чтобы не влезать в геометрию
+local function dashClamp(root, dir, dist)
+    if CONFIG.noclip then return dist end
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = { LP.Character }
+    local origin = root.Position
+    local hit = WS:Raycast(origin, dir * (dist + 1.2), params)
+    if hit then
+        local d = (hit.Position - origin).Magnitude - 0.7
+        return math.clamp(d, 2, dist)
+    end
+    return dist
+end
+
+local function dashStep(dt)
+    if not S.dashActive then return end
+    local hum, root = speedHum()
+    if not hum or not root then
+        S.dashActive = false
+        return
+    end
+    if S.dashT >= S.dashDur or S.dashLeft <= 0 then
+        S.dashActive = false
+        local v = root.AssemblyLinearVelocity
+        local keep = hum.WalkSpeed
+        if keep < 1 then keep = 16 end
+        local d = S.dashDir or Vector3.zero
+        pcall(function()
+            root.AssemblyLinearVelocity = Vector3.new(d.X * keep, v.Y, d.Z * keep)
+        end)
+        return
+    end
+    S.dashT = S.dashT + dt
+    local step = math.min(S.dashLeft, S.dashSpeed * dt)
+    S.dashLeft = S.dashLeft - step
+    local cf = root.CFrame
+    root.CFrame = cf + S.dashDir * step
+    local v = root.AssemblyLinearVelocity
+    pcall(function() root.AssemblyLinearVelocity = Vector3.new(0, v.Y, 0) end)
+end
+
+local function doDash()
+    if not S.dashOn then return end
+    if S.dashCapturing then return end
+    if S.dashActive then return end
+    if os.clock() < (S.dashCd or 0) then return end
+    local hum, root = speedHum()
+    if not hum or not root then return end
+    local dir = dashDir()
+    if not dir then return end
+    local dist = dashClamp(root, dir, S.dashDist)
+    if dist < 1 then return end
+
+    S.dashActive = true
+    S.dashT = 0
+    S.dashLeft = dist
+    S.dashDir = dir
+    -- чем короче рывок по времени, тем выше мгновенная скорость
+    S.dashDur = math.clamp(dist / 95, 0.08, 0.22)
+    S.dashSpeed = dist / S.dashDur
+    S.dashCd = os.clock() + S.dashCool
+
+    pcall(function() hum:ChangeState(Enum.HumanoidStateType.Running) end)
+end
+
+local dashBoundOk = pcall(function()
+    RunS:BindToRenderStep("SleepDash", Enum.RenderPriority.Last.Value - 2, dashStep)
+end)
+if not dashBoundOk then
+    track(RunS.RenderStepped:Connect(dashStep))
+end
+
+local function bindDash()
+    pcall(function() CAS:UnbindAction("SleepDash") end)
+    if not S.dashOn then return end
+    pcall(function()
+        CAS:BindActionAtPriority("SleepDash", function(_, state)
+            if state ~= Enum.UserInputState.Begin then return Enum.ContextActionResult.Pass end
+            if S.dashCapturing then return Enum.ContextActionResult.Pass end
+            doDash()
+            return Enum.ContextActionResult.Pass
+        end, false, Enum.ContextActionPriority.High.Value, S.dashKey)
+    end)
+end
+
+local function captureKey(cb)
+    if S.dashCapturing then return end
+    S.dashCapturing = true
+    local conn
+    local function stop()
+        S.dashCapturing = false
+        if conn then pcall(function() conn:Disconnect() end) end
+    end
+    conn = UIS.InputBegan:Connect(function(input)
+        if not S.dashCapturing then return end
+        if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
+        if input.KeyCode == Enum.KeyCode.Unknown then return end
+        stop()
+        if input.KeyCode == Enum.KeyCode.Escape then
+            if S.dashKeyBtn then S.dashKeyBtn.Text = "Клавиша: " .. S.dashKey.Name end
+            return
+        end
+        cb(input.KeyCode)
+    end)
+    task.delay(6, function()
+        if not S.dashCapturing then return end
+        stop()
+        if S.dashKeyBtn then S.dashKeyBtn.Text = "Клавиша: " .. S.dashKey.Name end
+    end)
 end
 
 -- ============================== защита ==============================
@@ -3001,6 +3138,29 @@ local function build()
     end
     paintMode()
 
+    section("ДЭШ")
+    S.setDash = row("Дэш", S.dashOn, function(v)
+        S.dashOn = v
+        S.dashActive = false
+        bindDash()
+        status(v and "дэш включён" or "дэш выключен")
+    end)
+    slider("Дистанция", 6, 40, S.dashDist, function(v)
+        S.dashDist = v
+    end, 1)
+    slider("Перезарядка", 0.2, 1.5, S.dashCool, function(v)
+        S.dashCool = v
+    end, 0.1, function(v) return string.format("%.1f", v) .. "с" end)
+    S.dashKeyBtn = button("Клавиша: " .. S.dashKey.Name, function()
+        S.dashKeyBtn.Text = "нажми клавишу..."
+        captureKey(function(k)
+            S.dashKey = k
+            S.dashKeyBtn.Text = "Клавиша: " .. k.Name
+            bindDash()
+            status("дэш на клавише: " .. k.Name)
+        end)
+    end)
+
     section("ПРЫЖОК")
     S.setInf = row("Бесконечный прыжок", CONFIG.infJump, function(v)
         CONFIG.infJump = v
@@ -3151,6 +3311,7 @@ local function build()
         print("[Sleep] защита:", tostring(S.protectParts), "здоровье:", tostring(S.godHealth))
         print("[Sleep] ноклип:", tostring(CONFIG.noclip), "частей:", #S.noclipSaved)
         print("[Sleep] спидхак:", tostring(S.speedOn), "режим:", S.speedMode, "значение:", tostring(S.speedVal), "| walkspeed:", tostring(hum and hum.WalkSpeed))
+        print("[Sleep] дэш:", tostring(S.dashOn), "клавиша:", S.dashKey.Name, "дистанция:", tostring(S.dashDist), "кд:", tostring(S.dashCool), "| активен:", tostring(S.dashActive))
         print("[Sleep] частей в папке:", S.partsFolder and #S.partsFolder:GetChildren() or 0)
         print("[Sleep] fps:", tostring(S.boost), "частиц убито:", #S.killedParts)
         print("[Sleep] третье лицо:", tostring(S.thirdPerson), "зум:", tostring(LP.CameraMinZoomDistance), "-", tostring(LP.CameraMaxZoomDistance))
@@ -3175,6 +3336,7 @@ local function build()
         if S.setInf then S.setInf(false) end
         if S.setAura then S.setAura(false) end
         if S.setSpeed then S.setSpeed(false) end
+        if S.setDash then S.setDash(false) end
         if S.setNoClip then S.setNoClip(false) end
         if S.setHudRow then S.setHudRow(false) end
         if S.setThird then S.setThird(false) end
@@ -3219,9 +3381,11 @@ local function build()
     S.gui.Destroying:Connect(function()
         pcall(function() RunS:UnbindFromRenderStep("SleepEnforce") end)
         pcall(function() RunS:UnbindFromRenderStep("SleepSpeed") end)
+        pcall(function() RunS:UnbindFromRenderStep("SleepDash") end)
         pcall(function() CAS:UnbindAction("SleepMenu") end)
         pcall(function() CAS:UnbindAction("SleepHud") end)
         pcall(function() CAS:UnbindAction("SleepThird") end)
+        pcall(function() CAS:UnbindAction("SleepDash") end)
         pcall(clearAura)
         pcall(restoreNoclip)
         if S.gradeFx then pcall(function() S.gradeFx:Destroy() end) end
