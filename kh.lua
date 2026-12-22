@@ -238,7 +238,7 @@ local function canFs()
 end
 
 local function saveNow()
-    if not canFs() then return end
+    if not canFs() then return false end
     local c = {
         headless = CONFIG.headless,
         korblox = CONFIG.korbloxRight,
@@ -274,11 +274,12 @@ local function saveNow()
         godHealth = S.godHealth,
     }
     local ok, data = pcall(function() return game:GetService("HttpService"):JSONEncode(c) end)
-    if not ok or not data then return end
-    pcall(function()
+    if not ok or not data then return false end
+    local wrote = pcall(function()
         if isfolder and makefolder and not isfolder(CFG_DIR) then makefolder(CFG_DIR) end
         writefile(CFG_FILE, data)
     end)
+    return wrote
 end
 
 local saveQueued = false
@@ -746,13 +747,25 @@ function mountAcc()
     S.accOffsetCF = accOffsetFor(head, handle, att)
     handle.CFrame = head.CFrame * S.accOffsetCF
 
-    node.Parent = char
+    -- держим шляпу в папке в Workspace: игры (Evade и подобные) чистят
+    -- содержимое персонажа и сносят велды, папку они не трогают
+    node.Parent = getFolder() or char
     weldAccTo(head, handle, S.accOffsetCF)
     S.accNode = node
 
     pcall(accAlphaApply, node)
     S.accLast = "надет"
 end
+
+-- сторож: игра может снести велд или пересоздать персонажа
+task.spawn(function()
+    while true do
+        task.wait(0.25)
+        if S.accCurrent == 0 then continue end
+        if not hasAcc() then continue end
+        pcall(syncAccPose)
+    end
+end)
 
 local function setAcc(id)
     S.accGen = (S.accGen or 0) + 1
@@ -3064,11 +3077,6 @@ local function build()
     S.shell = shell
     Instance.new("UICorner", shell).CornerRadius = UDim.new(0, 14)
 
-    local bg = Instance.new("UIGradient")
-    bg.Color = ColorSequence.new(Color3.fromRGB(22, 20, 32), Color3.fromRGB(9, 9, 12))
-    bg.Rotation = 90
-    bg.Parent = shell
-
     local st = Instance.new("UIStroke", shell)
     st.Thickness = 1
     st.Transparency = 0.25
@@ -3080,7 +3088,7 @@ local function build()
     })
     stg.Parent = st
 
-    -- фоновая картинка
+    -- фон: картинка вместо подложки, режется по скруглённым краям оболочки
     local bgWrap = Instance.new("Frame")
     bgWrap.Name = "SleepBG"
     bgWrap.Size = UDim2.fromScale(1, 1)
@@ -3099,7 +3107,7 @@ local function build()
     bgImg.BackgroundTransparency = 1
     bgImg.BorderSizePixel = 0
     bgImg.ScaleType = Enum.ScaleType.Crop
-    bgImg.ImageTransparency = 0.35
+    bgImg.ImageTransparency = 0
     bgImg.ZIndex = 1
     bgImg.Visible = false
     bgImg.Parent = bgWrap
@@ -3109,10 +3117,11 @@ local function build()
         bgImg.Visible = true
     end
 
+    -- лёгкая вуаль только для читаемости текста, картинка остаётся фоном
     local bgDim = Instance.new("Frame")
     bgDim.Size = UDim2.fromScale(1, 1)
     bgDim.BackgroundColor3 = Color3.fromRGB(5, 5, 8)
-    bgDim.BackgroundTransparency = 0.42
+    bgDim.BackgroundTransparency = 0.62
     bgDim.BorderSizePixel = 0
     bgDim.ZIndex = 2
     bgDim.Parent = bgWrap
@@ -3120,9 +3129,9 @@ local function build()
     local bgGrad = Instance.new("UIGradient")
     bgGrad.Rotation = 90
     bgGrad.Transparency = NumberSequence.new({
-        NumberSequenceKeypoint.new(0, 0.55),
-        NumberSequenceKeypoint.new(0.45, 0.12),
-        NumberSequenceKeypoint.new(1, 0.7),
+        NumberSequenceKeypoint.new(0, 0.25),
+        NumberSequenceKeypoint.new(0.45, 0.7),
+        NumberSequenceKeypoint.new(1, 0.35),
     })
     bgGrad.Parent = bgDim
 
@@ -3327,6 +3336,21 @@ local function build()
     end, 0.05, function(v) return tostring(math.floor(v * 100 + 0.5)) .. "%" end)
 
     S.panel = S.pages.move
+    section("ПРЫЖОК")
+    S.setInf = row("Бесконечный прыжок", CONFIG.infJump, function(v)
+        CONFIG.infJump = v
+        S.airJumps = 0
+        status(v and "прыжок: бесконечный" or "прыжок: обычный")
+    end)
+    S.visJump = slider("Прыжков в воздухе", -1, 10, CONFIG.jumpLimit, function(v)
+        CONFIG.jumpLimit = v
+        S.airJumps = 0
+    end, 1, function(v)
+        if v < 0 then return "inf" end
+        if v == 0 then return "bhop" end
+        return tostring(v)
+    end)
+
     section("СКОРОСТЬ")
     S.setSpeed = row("Спидхак", S.speedOn, function(v)
         applySpeed(v)
@@ -3400,21 +3424,6 @@ local function build()
         end)
     end)
 
-    section("ПРЫЖОК")
-    S.setInf = row("Бесконечный прыжок", CONFIG.infJump, function(v)
-        CONFIG.infJump = v
-        S.airJumps = 0
-        status(v and "прыжок: бесконечный" or "прыжок: обычный")
-    end)
-    S.visJump = slider("Прыжков в воздухе", -1, 10, CONFIG.jumpLimit, function(v)
-        CONFIG.jumpLimit = v
-        S.airJumps = 0
-    end, 1, function(v)
-        if v < 0 then return "inf" end
-        if v == 0 then return "bhop" end
-        return tostring(v)
-    end)
-
     S.panel = S.pages.cam
     section("КАМЕРА")
     S.visFov = slider("FOV", 40, 120, S.fovTarget, function(v)
@@ -3469,18 +3478,6 @@ local function build()
     end, 26)
 
     S.panel = S.pages.misc
-    section("ФОН")
-    S.setBgRow = row("Картинка на фон", S.bgOn, function(v)
-        setBg(v)
-        status(v and "фон включён" or "фон выключен")
-    end)
-    S.visBgSpeed = slider("Скорость фона", 0, 3, S.bgSpeed, function(v)
-        S.bgSpeed = v
-    end, 0.1, function(v) return string.format("%.1f", v) end)
-    textbox("ID картинки (rbxassetid)", S.bgImage, function(txt)
-        applyBgImage(txt)
-        status("фон обновлён")
-    end)
     section("HUD")
     S.setHudRow = row("Счётчик FPS и пинга", S.hudOn, function(v)
         setHud(v)
@@ -3505,6 +3502,13 @@ local function build()
         status(v and "здоровье зафиксировано" or "здоровье свободно")
     end, 26)
     section("СОХРАНЕНИЕ")
+    button("Сохранить настройки", function()
+        if saveNow() then
+            status("настройки сохранены")
+        else
+            status("файлы недоступны", WARN)
+        end
+    end, true)
     button("Сбросить сохранение", function()
         if delfile then pcall(delfile, CFG_FILE) end
         S.cfg = nil
@@ -3617,7 +3621,6 @@ local function applyCfg()
     end
 
     if type(c.bgOn) == "boolean" then setBg(c.bgOn) end
-    if S.setBgRow and type(c.bgOn) == "boolean" then pcall(S.setBgRow, c.bgOn) end
 
     if type(c.third) == "boolean" and c.third and S.setThird then pcall(S.setThird, true) end
 end
