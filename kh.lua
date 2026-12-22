@@ -1304,7 +1304,7 @@ task.spawn(function()
     end
 end)
 
-track(WS.DescendantAdded:Connect(function(d))
+track(WS.DescendantAdded:Connect(function(d)
     if not S.protectParts then return end
     if d:IsA("BasePart") and isHazName(d.Name) then pcall(protectPart, d, true) end
 end))
@@ -1853,7 +1853,7 @@ local function ensureGrade()
     applyGrade()
 end
 
-track(WS.DescendantAdded:Connect(function(d))
+track(WS.DescendantAdded:Connect(function(d)
     if not S.boost then return end
     if d:IsA("BasePart") then
         pcall(flatPart, d)
@@ -1866,7 +1866,7 @@ track(WS.DescendantAdded:Connect(function(d))
     if S.partsOff and isEmitter(d) and not isOurFx(d) then pcall(killFx, d) end
 end))
 
-track(Lighting.ChildAdded:Connect(function(d))
+track(Lighting.ChildAdded:Connect(function(d)
     if not S.boost then return end
     if S.fxOff and d:IsA("PostEffect") and not isOurFx(d) then pcall(killFx, d) end
 end))
