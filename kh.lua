@@ -2,14 +2,63 @@
 
 print("[Sleep] старт")
 
-local genv = (type(getgenv) == "function" and getgenv) or function() return _G end
+local function showFatal(msg)
+    pcall(function() warn("[Sleep] " .. tostring(msg)) end)
+    pcall(function()
+        local plr = game:GetService("Players").LocalPlayer
+        local parent = (gethui and gethui()) or (plr and plr:FindFirstChild("PlayerGui")) or game:GetService("CoreGui")
+        local old = parent:FindFirstChild("SleepFatal")
+        if old then old:Destroy() end
+        local g = Instance.new("ScreenGui")
+        g.Name = "SleepFatal"
+        g.ResetOnSpawn = false
+        g.DisplayOrder = 1000000
+        local f = Instance.new("Frame")
+        f.Size = UDim2.new(0, 540, 0, 200)
+        f.Position = UDim2.fromOffset(20, 20)
+        f.BackgroundColor3 = Color3.fromRGB(20, 12, 14)
+        f.BorderSizePixel = 0
+        f.Parent = g
+        Instance.new("UICorner", f).CornerRadius = UDim.new(0, 10)
+        local t = Instance.new("TextLabel")
+        t.Size = UDim2.new(1, -16, 1, -16)
+        t.Position = UDim2.fromOffset(8, 8)
+        t.BackgroundTransparency = 1
+        t.Font = Enum.Font.Code
+        t.TextSize = 11
+        t.TextWrapped = true
+        t.TextXAlignment = Enum.TextXAlignment.Left
+        t.TextYAlignment = Enum.TextYAlignment.Top
+        t.TextColor3 = Color3.fromRGB(255, 140, 140)
+        t.Text = "SLEEPSCRIPT ERROR\n\n" .. tostring(msg)
+        t.Parent = f
+        local b = Instance.new("TextButton")
+        b.Size = UDim2.fromOffset(70, 20)
+        b.Position = UDim2.new(1, -78, 1, -26)
+        b.BackgroundColor3 = Color3.fromRGB(60, 30, 34)
+        b.TextColor3 = Color3.fromRGB(255, 200, 200)
+        b.Font = Enum.Font.GothamBold
+        b.TextSize = 10
+        b.Text = "закрыть"
+        b.Parent = f
+        Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
+        b.MouseButton1Click:Connect(function() g:Destroy() end)
+        g.Parent = parent
+    end)
+end
+
+local okTop, errTop = xpcall(function()
+
+local genvFn = (type(getgenv) == "function" and getgenv) or function() return _G end
+local ENV = genvFn()
+if type(ENV) ~= "table" then ENV = _G end
 local ref = (type(cloneref) == "function" and cloneref) or function(s) return s end
 
-if genv().Sleepscript then pcall(function() genv().Sleepscript:Destroy() end) end
-if genv().SleepConns then
-    for _, c in ipairs(genv().SleepConns) do pcall(function() c:Disconnect() end) end
+if ENV.Sleepscript then pcall(function() ENV.Sleepscript:Destroy() end) end
+if ENV.SleepConns then
+    for _, c in ipairs(ENV.SleepConns) do pcall(function() c:Disconnect() end) end
 end
-genv().SleepConns = {}
+ENV.SleepConns = {}
 
 local Players  = ref(game:GetService("Players"))
 local UIS      = ref(game:GetService("UserInputService"))
@@ -54,6 +103,7 @@ local S = {
     weldMode = false,
     hidingNow = false, origT = "SleepOrigT", partsFolder = nil,
 
+    tailAttr = "SleepTail",
     noclipSaved = {}, noclipLock = false, touchAttr = "SleepOrigTouch",
 
     speedOn = false, speedVal = 32, speedMode = "both", speedSaved = nil, speedWrite = false,
@@ -138,7 +188,7 @@ local TABS = {
 
 if setthreadidentity then pcall(setthreadidentity, 7) end
 
-local function track(c) table.insert(genv().SleepConns, c) return c end
+local function track(c) table.insert(ENV.SleepConns, c) return c end
 
 local function stealthGui(g)
     local h = nil
@@ -147,50 +197,6 @@ local function stealthGui(g)
     if prot then pcall(prot, g) end
     if h then if pcall(function() g.Parent = h end) then return true end end
     return pcall(function() g.Parent = game:GetService("CoreGui") end)
-end
-
-local function showFatal(msg)
-    pcall(function() warn("[Sleep] " .. tostring(msg)) end)
-    pcall(function()
-        local parent = (gethui and gethui()) or (LP and LP:FindFirstChild("PlayerGui")) or game:GetService("CoreGui")
-        local old = parent:FindFirstChild("SleepFatal")
-        if old then old:Destroy() end
-        local g = Instance.new("ScreenGui")
-        g.Name = "SleepFatal"
-        g.ResetOnSpawn = false
-        g.DisplayOrder = 1000000
-        local f = Instance.new("Frame")
-        f.Size = UDim2.new(0, 520, 0, 170)
-        f.Position = UDim2.fromOffset(20, 20)
-        f.BackgroundColor3 = Color3.fromRGB(20, 12, 14)
-        f.BorderSizePixel = 0
-        f.Parent = g
-        Instance.new("UICorner", f).CornerRadius = UDim.new(0, 10)
-        local t = Instance.new("TextLabel")
-        t.Size = UDim2.new(1, -16, 1, -16)
-        t.Position = UDim2.fromOffset(8, 8)
-        t.BackgroundTransparency = 1
-        t.Font = Enum.Font.Code
-        t.TextSize = 11
-        t.TextWrapped = true
-        t.TextXAlignment = Enum.TextXAlignment.Left
-        t.TextYAlignment = Enum.TextYAlignment.Top
-        t.TextColor3 = Color3.fromRGB(255, 140, 140)
-        t.Text = "SLEEPSCRIPT ERROR\n\n" .. tostring(msg)
-        t.Parent = f
-        local b = Instance.new("TextButton")
-        b.Size = UDim2.fromOffset(70, 20)
-        b.Position = UDim2.new(1, -78, 1, -26)
-        b.BackgroundColor3 = Color3.fromRGB(60, 30, 34)
-        b.TextColor3 = Color3.fromRGB(255, 200, 200)
-        b.Font = Enum.Font.GothamBold
-        b.TextSize = 10
-        b.Text = "закрыть"
-        b.Parent = f
-        Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
-        b.MouseButton1Click:Connect(function() g:Destroy() end)
-        g.Parent = parent
-    end)
 end
 
 -- ============================== сохранение настроек ==============================
@@ -912,6 +918,8 @@ end
 local function cleanupParts(list)
     if not S.partsFolder or not S.partsFolder.Parent then return end
     for _, p in ipairs(S.partsFolder:GetChildren()) do
+        if S.tailAttr and p:GetAttribute(S.tailAttr) then continue end
+
         if p:GetAttribute(S.accAttr) then
             local alive = false
             if S.accNode and (p == S.accNode or p:IsDescendantOf(S.accNode) or S.accNode:IsDescendantOf(p)) then
@@ -1598,11 +1606,21 @@ local function setQuality(off)
     if off then
         capture()
         pcall(function() settings().Rendering.QualityLevel = Enum.QualityLevel.Level01 end)
-        pcall(function() settings().Rendering.MeshPartDetailLevel = Enum.MeshPartDetailLevel.Level01 end)
+        pcall(function()
+            local mdl = Enum.MeshPartDetailLevel
+            if mdl and mdl.Level01 then
+                settings().Rendering.MeshPartDetailLevel = mdl.Level01
+            end
+        end)
     else
         if not S.orig.done then return end
         pcall(function() settings().Rendering.QualityLevel = S.orig.quality or Enum.QualityLevel.Automatic end)
-        pcall(function() settings().Rendering.MeshPartDetailLevel = S.orig.mesh or Enum.MeshPartDetailLevel.Level04 end)
+        pcall(function()
+            local mdl = Enum.MeshPartDetailLevel
+            if mdl and S.orig.mesh then
+                settings().Rendering.MeshPartDetailLevel = S.orig.mesh
+            end
+        end)
     end
 end
 
@@ -2052,7 +2070,7 @@ end))
 local function create(class, props, parent)
     local o = Instance.new(class)
     for k, v in pairs(props) do o[k] = v end
-    o.Parent = parent
+    if parent then o.Parent = parent end
     return o
 end
 
@@ -2678,8 +2696,8 @@ local function build()
         IgnoreGuiInset = true,
         DisplayOrder = 1000000,
         ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-    }, nil)
-    genv().Sleepscript = S.gui
+    })
+    ENV.Sleepscript = S.gui
     if not stealthGui(S.gui) then S.gui.Parent = LP:WaitForChild("PlayerGui") end
 
     pcall(ensureGrade)
@@ -3359,3 +3377,16 @@ task.wait(1.2)
 pcall(enforce)
 
 print("[Sleep] готово")
+
+end, function(e)
+    local tb = ""
+    if debug and debug.traceback then
+        pcall(function() tb = "\n" .. tostring(debug.traceback("", 2)) end)
+    end
+    return tostring(e) .. tb
+end)
+
+if not okTop then
+    print("[Sleep] ОШИБКА:", errTop)
+    pcall(showFatal, errTop)
+end
