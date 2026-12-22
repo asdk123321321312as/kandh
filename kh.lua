@@ -2,7 +2,7 @@
 
 print("[Sleep] старт")
 
--- сюда можно вписать id картинки фона, например "rbxassetid://123456789"
+-- сюда можно вписать id картинки фона (декаль или картинка), например "rbxassetid://123456789"
 local BG_IMAGE = "117438939102145"
 
 local function showFatal(msg)
@@ -796,27 +796,31 @@ task.spawn(function()
     local lostAt = 0
     while true do
         task.wait(0.2)
-        if S.accCurrent == 0 then lostAt = 0 continue end
-        local node = S.accNode
-        if not node then continue end
-        local h = S.accHandle
-        if not h or not h.Parent then
-            if lostAt == 0 then lostAt = os.clock() end
-            if os.clock() - lostAt > 1.2 then
+        if S.accCurrent == 0 then
+            lostAt = 0
+        else
+            local node = S.accNode
+            local h = S.accHandle
+            if not node then
                 lostAt = 0
-                pcall(clearAcc)
-                S.accState = "ready"
-                pcall(mountAcc)
+            elseif not h or not h.Parent then
+                if lostAt == 0 then lostAt = os.clock() end
+                if os.clock() - lostAt > 1.2 then
+                    lostAt = 0
+                    pcall(clearAcc)
+                    S.accState = "ready"
+                    pcall(mountAcc)
+                end
+            else
+                lostAt = 0
+                local c = LP.Character or myChar()
+                if c and node.Parent ~= c then
+                    pcall(function() node.Parent = c end)
+                end
+                if not accWeldOf(h) then pcall(rebindAcc) end
+                pcall(syncAccPose)
             end
-            continue
         end
-        lostAt = 0
-        local c = LP.Character or myChar()
-        if c and node.Parent ~= c then
-            pcall(function() node.Parent = c end)
-        end
-        if not accWeldOf(h) then pcall(rebindAcc) end
-        pcall(syncAccPose)
     end
 end)
 
@@ -2602,11 +2606,10 @@ local function section(text)
     l.Text = text
     l.Parent = f
 
-    local w = #text * 8.4 + 16
     local line = Instance.new("Frame")
     line.AnchorPoint = Vector2.new(0, 0.5)
-    line.Size = UDim2.new(1, -w, 0, 1)
-    line.Position = UDim2.new(0, w, 0.5, 0)
+    line.Size = UDim2.new(1, -110, 0, 1)
+    line.Position = UDim2.new(0, 110, 0.5, 0)
     line.BackgroundColor3 = STROKE
     line.BorderSizePixel = 0
     line.Parent = f
@@ -2624,7 +2627,7 @@ local function row(text, default, cb, h)
     local sc = Instance.new("UIScale", r)
 
     local l = Instance.new("TextLabel")
-    l.Size = UDim2.new(1, -104, 1, 0)
+    l.Size = UDim2.new(1, -110, 1, 0)
     l.Position = UDim2.fromOffset(22, 0)
     l.BackgroundTransparency = 1
     l.Font = Enum.Font.GothamSemibold
@@ -2916,7 +2919,7 @@ end
 
 -- достаём настоящую текстуру из ассета-декали и ставим её в картинку
 local function applyBgImage(txt)
-    txt = (txt or ""):gsub("%s", "")
+    txt = tostring(txt or ""):gsub("%s", "")
     if txt:match("^%d+$") then txt = "rbxassetid://" .. txt end
     S.bgImage = txt
     local img = S.bgImg
@@ -3165,14 +3168,18 @@ local function hudLoop()
 end
 
 local function build()
-    S.gui = Instance.new("ScreenGui")
-    S.gui.Name = "Sleepscript"
-    S.gui.ResetOnSpawn = false
-    S.gui.IgnoreGuiInset = true
-    S.gui.DisplayOrder = 1000000
-    S.gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-    genv().Sleepscript = S.gui
-    if not stealthGui(S.gui) then S.gui.Parent = LP:WaitForChild("PlayerGui") end
+    print("[Sleep] меню: старт")
+
+    local gui = Instance.new("ScreenGui")
+    gui.Name = "Sleepscript"
+    gui.ResetOnSpawn = false
+    gui.IgnoreGuiInset = true
+    gui.DisplayOrder = 1000000
+    gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    S.gui = gui
+    genv().Sleepscript = gui
+    if not stealthGui(gui) then gui.Parent = LP:WaitForChild("PlayerGui") end
+    print("[Sleep] меню: gui")
 
     pcall(ensureGrade)
 
@@ -3185,7 +3192,7 @@ local function build()
     shell.BorderSizePixel = 0
     shell.Visible = false
     shell.ClipsDescendants = true
-    shell.Parent = S.gui
+    shell.Parent = gui
     S.shell = shell
     Instance.new("UICorner", shell).CornerRadius = UDim.new(0, 22)
 
@@ -3193,7 +3200,7 @@ local function build()
     S.shellScale = shellScale
     local function fitScale()
         local cam = WS.CurrentCamera
-        local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
+        local vp = (cam and cam.ViewportSize) or Vector2.new(1280, 720)
         shellScale.Scale = math.min(vp.X / (BASE_W + 100), vp.Y / (BASE_H + 100), 1)
     end
     fitScale()
@@ -3223,10 +3230,8 @@ local function build()
     bgWrap.BorderSizePixel = 0
     bgWrap.ZIndex = 0
     bgWrap.ClipsDescendants = true
-    bgWrap.Visible = true
     bgWrap.Parent = shell
     S.bgWrap = bgWrap
-    S.bgOn = true
 
     local bgImg = Instance.new("ImageLabel")
     bgImg.Name = "SleepBGImage"
@@ -3257,6 +3262,7 @@ local function build()
         NumberSequenceKeypoint.new(1, 0.2),
     })
     bgGrad.Parent = bgDim
+    print("[Sleep] меню: фон")
 
     task.spawn(function()
         local t = 0
@@ -3338,7 +3344,7 @@ local function build()
 
     for i, t in ipairs(TABS) do
         local b = Instance.new("TextButton")
-        b.Size = UDim2.fromOffset(#t.label * 8.6 + 34, 46)
+        b.Size = UDim2.fromOffset(#t.label * 9 + 40, 46)
         b.LayoutOrder = i
         b.BackgroundColor3 = ROW
         b.BackgroundTransparency = 0.25
@@ -3378,10 +3384,11 @@ local function build()
         p.Parent = shell
         local lay = Instance.new("UIListLayout", p)
         lay.Padding = UDim.new(0, 9)
-        local pad = Instance.new("UIPadding", p)
-        pad.PaddingBottom = UDim.new(0, 26)
+        local padding = Instance.new("UIPadding", p)
+        padding.PaddingBottom = UDim.new(0, 26)
         S.pages[t.id] = p
     end
+    print("[Sleep] меню: вкладки")
 
     local foot = Instance.new("Frame")
     foot.Size = UDim2.new(1, -36, 0, 22)
@@ -3575,13 +3582,13 @@ local function build()
     end)
 
     local skyPage = S.pages.sky
-    local sl = skyPage:FindFirstChildOfClass("UIListLayout")
-    if sl then sl:Destroy() end
-    local pad = skyPage:FindFirstChildOfClass("UIPadding")
-    if pad then pad:Destroy() end
-    local grid = Instance.new("UIGridLayout", skyPage)
-    grid.CellSize = UDim2.new(0.333, -5, 0, 46)
-    grid.CellPadding = UDim2.fromOffset(5, 5)
+    local skyList = skyPage:FindFirstChildOfClass("UIListLayout")
+    if skyList then skyList:Destroy() end
+    local skyPad = skyPage:FindFirstChildOfClass("UIPadding")
+    if skyPad then skyPad:Destroy() end
+    local skyGrid = Instance.new("UIGridLayout", skyPage)
+    skyGrid.CellSize = UDim2.new(0.333, -5, 0, 46)
+    skyGrid.CellPadding = UDim2.fromOffset(5, 5)
     S.panel = skyPage
     button("Выкл", function() applySky("off") status("небо: выкл") end)
     button("Ночь", function() applySky("night") status("небо: ночь") end)
@@ -3654,6 +3661,7 @@ local function build()
         S.cfg = nil
         status("сохранение удалено")
     end)
+    print("[Sleep] меню: страницы")
 
     setTab("look")
     buildHud()
@@ -3676,7 +3684,7 @@ local function build()
         end
     end))
 
-    S.gui.Destroying:Connect(function()
+    gui.Destroying:Connect(function()
         pcall(function() RunS:UnbindFromRenderStep("SleepEnforce") end)
         pcall(function() RunS:UnbindFromRenderStep("SleepSpeed") end)
         pcall(function() RunS:UnbindFromRenderStep("SleepDash") end)
@@ -3709,23 +3717,24 @@ task.spawn(hudLoop)
 task.spawn(function()
     while true do
         task.wait(0.5)
-        if not S.accInfo then continue end
-        if not hasAcc() then
-            S.accInfo.Text = "шляпа: не надета"
-            S.accInfo.TextColor3 = SUB
-            continue
+        if S.accInfo then
+            if not hasAcc() then
+                S.accInfo.Text = "шляпа: не надета"
+                S.accInfo.TextColor3 = SUB
+            else
+                local h = S.accHandle
+                local head = S.accHead
+                if not h or not h.Parent or not head or not head.Parent then
+                    S.accInfo.Text = "шляпа: потеряна, перевешиваю"
+                    S.accInfo.TextColor3 = WARN
+                else
+                    local w = accWeldOf(h)
+                    local d = (h.Position - head.Position).Magnitude
+                    S.accInfo.Text = string.format("шляпа: %.2f от головы · %s", d, w and "приварена" or "без сварки")
+                    S.accInfo.TextColor3 = (w and d < 4) and OKC or WARN
+                end
+            end
         end
-        local h = S.accHandle
-        local head = S.accHead
-        if not h or not h.Parent or not head or not head.Parent then
-            S.accInfo.Text = "шляпа: потеряна, перевешиваю"
-            S.accInfo.TextColor3 = WARN
-            continue
-        end
-        local w = accWeldOf(h)
-        local d = (h.Position - head.Position).Magnitude
-        S.accInfo.Text = string.format("шляпа: %.2f от головы · %s", d, w and "приварена" or "без сварки")
-        S.accInfo.TextColor3 = (w and d < 4) and OKC or WARN
     end
 end)
 
