@@ -2,14 +2,157 @@
 
 print("[Sleep] старт")
 
--- сюда можно вписать id картинки фона, например "rbxassetid://123456789"
+local genv = (type(getgenv) == "function" and getgenv) or function() return _G end
+local ref = (type(cloneref) == "function" and cloneref) or function(s) return s end
+
+if genv().Sleepscript then pcall(function() genv().Sleepscript:Destroy() end) end
+if genv().SleepConns then
+    for _, c in ipairs(genv().SleepConns) do pcall(function() c:Disconnect() end) end
+end
+genv().SleepConns = {}
+
+local Players  = ref(game:GetService("Players"))
+local UIS      = ref(game:GetService("UserInputService"))
+local TweenS   = ref(game:GetService("TweenService"))
+local Lighting = ref(game:GetService("Lighting"))
+local RunS     = ref(game:GetService("RunService"))
+local CAS      = ref(game:GetService("ContextActionService"))
+local Stats    = ref(game:GetService("Stats"))
+local WS       = ref(workspace)
+local LP       = Players.LocalPlayer
+local waitedLP = 0
+while not LP and waitedLP < 20 do
+    task.wait(0.1)
+    waitedLP = waitedLP + 0.1
+    LP = Players.LocalPlayer
+end
+if not LP then error("LocalPlayer не найден за 20 сек") end
+
+-- ============================== палитра ==============================
+
+local ACCENT  = Color3.fromRGB(151, 105, 255)
+local ACCENT2 = Color3.fromRGB(96, 220, 255)
+local BG      = Color3.fromRGB(15, 14, 23)
+local ROW     = Color3.fromRGB(32, 29, 42)
+local OFF     = Color3.fromRGB(65, 62, 78)
+local STROKE  = Color3.fromRGB(58, 52, 74)
+local TEXT    = Color3.fromRGB(245, 242, 255)
+local SUB     = Color3.fromRGB(150, 145, 170)
+local OKC     = Color3.fromRGB(120, 220, 160)
+local WARN    = Color3.fromRGB(240, 200, 90)
+local BAD     = Color3.fromRGB(235, 95, 95)
+
 local BG_IMAGE = "117438939102145"
+
+local CONFIG = { korbloxRight = false, headless = false, force = false, infJump = false, jumpLimit = -1, noclip = false }
+
+local S = {
+    accCurrent = 0, accOffsetY = 0, accAttr = "SleepHatPart", accLast = "не запускалось",
+    accTemplate = nil, accState = "idle", accMountAt = 0, accFailAt = 0, accCache = {},
+    accAlpha = 0, accGen = 0, accNode = nil, accHead = nil, accHandle = nil, accAtt = nil,
+    accOffsetCF = nil, accInfo = nil,
+    weldMode = false,
+    hidingNow = false, origT = "SleepOrigT", partsFolder = nil,
+
+    noclipSaved = {}, noclipLock = false, touchAttr = "SleepOrigTouch",
+
+    speedOn = false, speedVal = 32, speedMode = "both", speedSaved = nil, speedWrite = false,
+
+    dashOn = false, dashKey = Enum.KeyCode.Q, dashDist = 14, dashCool = 0.6, dashCd = 0,
+    dashActive = false, dashT = 0, dashDur = 0.16, dashSpeed = 0, dashLeft = 0, dashDir = nil,
+    dashCapturing = false, dashKeyBtn = nil,
+
+    skyMode = "off", skyStars = 0, skyFog = 600, skyClock = 1, skyTint = Color3.fromRGB(0, 0, 0),
+    skyAmbient = Color3.fromRGB(0, 0, 0), skyOutdoor = Color3.fromRGB(0, 0, 0), skyBrightness = 1,
+    skySaved = nil, ourSky = nil,
+
+    boost = false, shadowsOff = false, fxOff = false, partsOff = false, texOff = false,
+    cap = 240, capOn = false,
+    orig = {}, killedFx = {}, killedParts = {}, killedShadow = {}, killedTex = {},
+    matSaved = setmetatable({}, { __mode = "k" }),
+
+    gradeFx = nil, bright = 0, contrast = 0, gamma = 1,
+
+    protectParts = false, godHealth = false, healthGuard = false,
+
+    hudOn = false, hudFrame = nil, hudFps = nil, hudPing = nil, hudPos = nil,
+
+    bgOn = true, bgSpeed = 1, bgImage = BG_IMAGE, bgWrap = nil, bgImg = nil,
+
+    gui = nil, shell = nil, open = false, pages = {}, tabBtns = {}, activeTab = nil,
+    categoryLabel = nil, statusLabel = nil, statusToken = 0,
+
+    setHeadless = nil, setKorR = nil, setForce = nil, setBoost = nil, setInf = nil,
+    setNoClip = nil, setHudRow = nil, setThird = nil, setSpeed = nil, setDash = nil,
+    rowShadow = nil, rowFx = nil, rowParts = nil, rowTex = nil,
+
+    visOffset = nil, visAlpha = nil, visSpeed = nil, visDashDist = nil, visDashCool = nil,
+    visJump = nil, visFov = nil, visBgSpeed = nil, visCap = nil, paintMode = nil,
+
+    cfg = nil,
+
+    scanCache = {}, scanAt = 0, tmpList = {}, tmpSeen = {},
+
+    lastJump = 0, airJumps = 0,
+
+    fovTarget = 70, fovWriting = false,
+
+    thirdPerson = false, camMode = nil, camMin = nil, camMax = nil,
+
+    enfAcc = 0, bound = false,
+
+    watched = {}, lastChar = nil,
+}
+S.hooked = setmetatable({}, { __mode = "k" })
+S.watched = setmetatable({}, { __mode = "k" })
+S.charMode = setmetatable({}, { __mode = "k" })
+S.cmTries = setmetatable({}, { __mode = "k" })
+S.savedCharMesh = setmetatable({}, { __mode = "k" })
+
+local ACCS = {
+    { id = 132809431,       name = "Doomsekkar" },
+    { id = 74891470,        name = "Frozen Horns" },
+    { id = 215718515,       name = "Fiery Horns" },
+    { id = 1744060292,      name = "Poisoned Horns" },
+    { id = 10159600649,     name = "8-bit Pixel Crown" },
+    { id = 439945661,       name = "Silver King" },
+    { id = 1223107595,      name = "Santa Tentacles" },
+    { id = 102887469225690, name = "Blue Inferno Skull" },
+}
+
+local HAZ = {
+    "kill", "damage", "dmg", "hurt", "lava", "spike", "saw", "trap", "hazard",
+    "death", "die", "void", "poison", "acid", "burn", "crush", "squash",
+    "checkpoint", "check_point", "respawn", "reset", "teleport", "killbrick",
+}
+
+local TABS = {
+    { id = "look", label = "Внешка" },
+    { id = "head", label = "Голова" },
+    { id = "move", label = "Движение" },
+    { id = "cam",  label = "Камера" },
+    { id = "sky",  label = "Небо" },
+    { id = "fps",  label = "FPS" },
+    { id = "misc", label = "Прочее" },
+}
+
+if setthreadidentity then pcall(setthreadidentity, 7) end
+
+local function track(c) table.insert(genv().SleepConns, c) return c end
+
+local function stealthGui(g)
+    local h = nil
+    if gethui then pcall(function() h = gethui() end) end
+    local prot = protectgui or protect_gui or (syn and syn.protect_gui)
+    if prot then pcall(prot, g) end
+    if h then if pcall(function() g.Parent = h end) then return true end end
+    return pcall(function() g.Parent = game:GetService("CoreGui") end)
+end
 
 local function showFatal(msg)
     pcall(function() warn("[Sleep] " .. tostring(msg)) end)
     pcall(function()
-        local plr = game:GetService("Players").LocalPlayer
-        local parent = (gethui and gethui()) or (plr and plr:FindFirstChild("PlayerGui")) or game:GetService("CoreGui")
+        local parent = (gethui and gethui()) or (LP and LP:FindFirstChild("PlayerGui")) or game:GetService("CoreGui")
         local old = parent:FindFirstChild("SleepFatal")
         if old then old:Destroy() end
         local g = Instance.new("ScreenGui")
@@ -50,184 +193,6 @@ local function showFatal(msg)
     end)
 end
 
-local okTop, errTop = xpcall(function()
-
-local genv = (type(getgenv) == "function" and getgenv) or function() return _G end
-local ref = (type(cloneref) == "function" and cloneref) or function(s) return s end -- пизда
-
-if genv().Sleepscript then pcall(function() genv().Sleepscript:Destroy() end) end
-if genv().SleepConns then
-    for _, c in ipairs(genv().SleepConns) do pcall(function() c:Disconnect() end) end
-end
-genv().SleepConns = {}
-
-local Players  = ref(game:GetService("Players"))
-local UIS      = ref(game:GetService("UserInputService"))
-local TweenS   = ref(game:GetService("TweenService"))
-local Lighting = ref(game:GetService("Lighting"))
-local RunS     = ref(game:GetService("RunService"))
-local CAS      = ref(game:GetService("ContextActionService"))
-local Stats    = ref(game:GetService("Stats"))
-local WS       = ref(workspace)
-local LP       = Players.LocalPlayer
-local waitedLP = 0
-while not LP and waitedLP < 20 do
-    task.wait(0.1)
-    waitedLP = waitedLP + 0.1
-    LP = Players.LocalPlayer
-end
-if not LP then error("LocalPlayer не найден за 20 сек") end
-
-local ACCENT  = Color3.fromRGB(152, 132, 255)
-local ACCENT2 = Color3.fromRGB(96, 220, 255)
-local BG      = Color3.fromRGB(9, 9, 11)
-local ROW     = Color3.fromRGB(28, 26, 34)
-local OFF     = Color3.fromRGB(52, 50, 60)
-local STROKE  = Color3.fromRGB(48, 46, 62)
-local TEXT    = Color3.fromRGB(238, 238, 244)
-local SUB     = Color3.fromRGB(128, 128, 144)
-local OKC     = Color3.fromRGB(120, 220, 160)
-local WARN    = Color3.fromRGB(240, 200, 90)
-local BAD     = Color3.fromRGB(235, 95, 95)
-
-local SPARK = "rbxasset://textures/particles/sparkles_main.dds"
-local SMOKE = "rbxasset://textures/particles/smoke_main.dds"
-
-local CONFIG = { korbloxRight = false, headless = false, force = false, infJump = false, jumpLimit = -1, noclip = false }
-
--- ============ ВСЁ СОСТОЯНИЕ В ОДНОЙ ТАБЛИЦЕ ============
-local S = {
-    accCurrent = 0, accOffsetY = 0, accAttr = "SleepHatPart", accLast = "не запускалось",
-    accTemplate = nil, accState = "idle", accMountAt = 0, accFailAt = 0, accCache = {},
-    accAlpha = 0, accGen = 0, accNode = nil, accHead = nil, accHandle = nil, accAtt = nil,
-    accOffsetCF = nil, accInfo = nil,
-    weldMode = false,
-    hidingNow = false, origT = "SleepOrigT", partsFolder = nil,
-
-    tailAttr = "SleepTail",
-
-    noclipSaved = {}, noclipLock = false, touchAttr = "SleepOrigTouch",
-
-    speedOn = false, speedVal = 32, speedMode = "both", speedSaved = nil, speedWrite = false,
-
-    dashOn = false, dashKey = Enum.KeyCode.Q, dashDist = 14, dashCool = 0.6, dashCd = 0,
-    dashActive = false, dashT = 0, dashDur = 0.16, dashSpeed = 0, dashLeft = 0, dashDir = nil,
-    dashCapturing = false, dashKeyBtn = nil,
-
-    auraOn = false, auraSize = 1, auraSpeed = 1, auraHue = 0, auraMode = "rainbow",
-    auraTint = Color3.fromRGB(152, 132, 255), auraStyle = "ring",
-    auraChar = nil, auraParts = nil, auraSpin = nil, auraRoot = nil,
-
-    skyMode = "off", skyStars = 0, skyFog = 600, skyClock = 1, skyTint = Color3.fromRGB(0, 0, 0),
-    skyAmbient = Color3.fromRGB(0, 0, 0), skyOutdoor = Color3.fromRGB(0, 0, 0), skyBrightness = 1,
-    skySaved = nil, ourSky = nil,
-
-    boost = false, shadowsOff = false, fxOff = false, partsOff = false, cap = 240, capOn = false,
-    orig = {}, killedFx = {}, killedParts = {}, killedShadow = {},
-    matSaved = setmetatable({}, { __mode = "k" }),
-
-    gradeFx = nil, bright = 0, contrast = 0, gamma = 1,
-
-    protectParts = false, godHealth = false, healthGuard = false,
-
-    hudOn = false, hudFrame = nil, hudFps = nil, hudPing = nil, hudPos = nil,
-
-    bgOn = true, bgSpeed = 1, bgImage = BG_IMAGE, bgWrap = nil, bgImg = nil,
-
-    gui = nil, panel = nil, shell = nil, open = false, pages = {}, tabBtns = {}, activeTab = nil,
-    statusLabel = nil, statusToken = 0,
-
-    setHeadless = nil, setKorR = nil, setForce = nil, setBoost = nil, setInf = nil,
-    setAura = nil, setNoClip = nil, setHudRow = nil, setThird = nil, setSpeed = nil, setDash = nil,
-
-    visOffset = nil, visAlpha = nil, visSpeed = nil, visDashDist = nil, visDashCool = nil,
-    visJump = nil, visFov = nil, visBgSpeed = nil,
-
-    cfg = nil,
-
-    scanCache = {}, scanAt = 0, tmpList = {}, tmpSeen = {},
-
-    lastJump = 0, airJumps = 0,
-
-    fovTarget = 70, fovWriting = false,
-
-    thirdPerson = false, camMode = nil, camMin = nil, camMax = nil,
-
-    enfAcc = 0, bound = false,
-
-    watched = {}, lastChar = nil,
-}
-S.hooked = setmetatable({}, { __mode = "k" })
-S.watched = setmetatable({}, { __mode = "k" })
-S.charMode = setmetatable({}, { __mode = "k" })
-S.cmTries = setmetatable({}, { __mode = "k" })
-S.savedCharMesh = setmetatable({}, { __mode = "k" })
-
-local ACCS = {
-    { id = 132809431,       name = "Doomsekkar" },
-    { id = 74891470,        name = "Frozen Horns" },
-    { id = 215718515,       name = "Fiery Horns" },
-    { id = 1744060292,      name = "Poisoned Horns" },
-    { id = 10159600649,     name = "8-bit Pixel Crown" },
-    { id = 439945661,       name = "Silver King" },
-    { id = 1223107595,      name = "Santa Tentacles" },
-    { id = 102887469225690, name = "Blue Inferno Skull" },
-}
-
-local HAZ = {
-    "kill", "damage", "dmg", "hurt", "lava", "spike", "saw", "trap", "hazard",
-    "death", "die", "void", "poison", "acid", "burn", "crush", "squash",
-    "checkpoint", "check_point", "respawn", "reset", "teleport", "killbrick",
-}
-
-local AURA_COLORS = {
-    { name = "Радуга",  mode = "rainbow" },
-    { name = "Фиолет",  color = Color3.fromRGB(152, 132, 255) },
-    { name = "Индиго",  color = Color3.fromRGB(96, 92, 220) },
-    { name = "Лиловый", color = Color3.fromRGB(196, 130, 255) },
-    { name = "Магента", color = Color3.fromRGB(255, 60, 190) },
-    { name = "Розовый", color = Color3.fromRGB(255, 140, 200) },
-    { name = "Красный", color = Color3.fromRGB(255, 60, 60) },
-    { name = "Коралл",  color = Color3.fromRGB(255, 120, 100) },
-    { name = "Оранж",   color = Color3.fromRGB(255, 145, 40) },
-    { name = "Янтарь",  color = Color3.fromRGB(255, 180, 70) },
-    { name = "Золото",  color = Color3.fromRGB(255, 210, 70) },
-    { name = "Лайм",    color = Color3.fromRGB(175, 255, 70) },
-    { name = "Зелёный", color = Color3.fromRGB(60, 230, 110) },
-    { name = "Изумруд", color = Color3.fromRGB(40, 220, 160) },
-    { name = "Мята",    color = Color3.fromRGB(120, 255, 200) },
-    { name = "Циан",    color = Color3.fromRGB(70, 230, 255) },
-    { name = "Бирюза",  color = Color3.fromRGB(60, 200, 210) },
-    { name = "Небо",    color = Color3.fromRGB(110, 175, 255) },
-    { name = "Синий",   color = Color3.fromRGB(60, 110, 255) },
-    { name = "Лаванда", color = Color3.fromRGB(190, 170, 255) },
-    { name = "Белый",   color = Color3.fromRGB(255, 255, 255) },
-    { name = "Пепел",   color = Color3.fromRGB(190, 190, 205) },
-}
-
-local TABS = {
-    { id = "look", label = "Внешка" },
-    { id = "head", label = "Голова" },
-    { id = "move", label = "Движение" },
-    { id = "cam",  label = "Камера" },
-    { id = "sky",  label = "Небо" },
-    { id = "fps",  label = "FPS" },
-    { id = "misc", label = "Прочее" },
-}
-
-if setthreadidentity then pcall(setthreadidentity, 7) end
-
-local function track(c) table.insert(genv().SleepConns, c) return c end
-
-local function stealthGui(g)
-    local h = nil
-    if gethui then pcall(function() h = gethui() end) end
-    local prot = protectgui or protect_gui or (syn and syn.protect_gui)
-    if prot then pcall(prot, g) end
-    if h then if pcall(function() g.Parent = h end) then return true end end
-    return pcall(function() g.Parent = game:GetService("CoreGui") end)
-end
-
 -- ============================== сохранение настроек ==============================
 
 local CFG_DIR = "Sleepscript"
@@ -261,6 +226,7 @@ local function saveNow()
         shadowsOff = S.shadowsOff,
         fxOff = S.fxOff,
         partsOff = S.partsOff,
+        texOff = S.texOff,
         cap = S.cap,
         fov = S.fovTarget,
         third = S.thirdPerson,
@@ -275,11 +241,10 @@ local function saveNow()
     }
     local ok, data = pcall(function() return game:GetService("HttpService"):JSONEncode(c) end)
     if not ok or not data then return false end
-    local wrote = pcall(function()
+    return pcall(function()
         if isfolder and makefolder and not isfolder(CFG_DIR) then makefolder(CFG_DIR) end
         writefile(CFG_FILE, data)
     end)
-    return wrote
 end
 
 local saveQueued = false
@@ -475,8 +440,6 @@ local function myChar()
     return nil
 end
 
--- голова ищется жёстко: напрямую, по имени, затем через сустав Neck.
--- HumanoidRootPart НЕ используется, иначе шляпа висит на корпусе и не крутится
 local function headPartOf(char)
     if not char then return nil end
     local h = char:FindFirstChild("Head")
@@ -548,7 +511,7 @@ local function loadAcc(id)
     return nil, table.concat(errs, " | ")
 end
 
-local mountAcc -- forward decl (важно: используется ниже в loadAccAsync)
+local mountAcc
 
 local function loadAccAsync(id)
     S.accGen = (S.accGen or 0) + 1
@@ -670,8 +633,6 @@ local function syncAccPose()
     handle.CFrame = head.CFrame * S.accOffsetCF
 end
 
--- шляпа = обычная Model в персонаже. Никакой обёртки Accessory:
--- иначе Roblox сам вешает Weld к голове, а хэндл анкорен — они тянут друг друга.
 function mountAcc()
     if S.accState ~= "ready" then return end
     if not S.accTemplate then
@@ -733,7 +694,6 @@ function mountAcc()
     S.accNode = node
     S.accOffsetCF = accBaseOffset(head)
 
-    -- только жёсткая привязка и ведение каждый кадр
     handle.Anchored = true
     handle.CFrame = head.CFrame * S.accOffsetCF
     node.Parent = char
@@ -743,7 +703,6 @@ function mountAcc()
     S.accLast = "надет"
 end
 
--- ведём шляпу за головой каждый кадр: поворот наследуется всегда
 track(RunS.RenderStepped:Connect(function()
     if S.accCurrent == 0 then return end
     if not hasAcc() then return end
@@ -759,7 +718,6 @@ track(RunS.RenderStepped:Connect(function()
     h.CFrame = head.CFrame * S.accOffsetCF
 end))
 
--- сторож: игра может снести ноду, персонаж может пересоздаться
 task.spawn(function()
     while true do
         task.wait(0.2)
@@ -803,7 +761,6 @@ end
 
 -- ============================== коробокс (правая нога) ==============================
 
--- ID как в оригинале: числами, без префикса
 local LEG_R_MESH = 101851696
 local LEG_R_TEX  = 101851254
 
@@ -955,8 +912,6 @@ end
 local function cleanupParts(list)
     if not S.partsFolder or not S.partsFolder.Parent then return end
     for _, p in ipairs(S.partsFolder:GetChildren()) do
-        if p:GetAttribute(S.tailAttr) then continue end
-
         if p:GetAttribute(S.accAttr) then
             local alive = false
             if S.accNode and (p == S.accNode or p:IsDescendantOf(S.accNode) or S.accNode:IsDescendantOf(p)) then
@@ -1052,7 +1007,6 @@ local function setNoClip(char, on)
     if mine then pcall(unstick, mine) end
 end
 
--- держим ноклип каждый кадр: анти-чит не успевает вернуть коллизию
 track(RunS.RenderStepped:Connect(function()
     if not CONFIG.noclip then return end
     if S.noclipLock then return end
@@ -1109,7 +1063,6 @@ local function applySpeed(on)
     S.speedOn = on
 end
 
--- основной шаг движения: пишется поздно, чтобы перебивать контроллеры игр
 local function speedStep(dt)
     if not S.speedOn then return end
     if S.dashActive then return end
@@ -1128,7 +1081,6 @@ local function speedStep(dt)
     if mv.Magnitude < 0.1 then return end
     local dir = mv.Unit
 
-    -- прямое перемещение корня: работает там, где скорость гасится игрой
     if S.speedMode == "cframe" then
         local cf = root.CFrame
         root.CFrame = cf + dir * (S.speedVal * dt)
@@ -1171,7 +1123,6 @@ local function dashDir()
     return flat.Unit
 end
 
--- если ноклип выключен — обрезаем рывок перед стеной, чтобы не влезать в геометрию
 local function dashClamp(root, dir, dist)
     if CONFIG.noclip then return dist end
     local params = RaycastParams.new()
@@ -1229,7 +1180,6 @@ local function doDash()
     S.dashT = 0
     S.dashLeft = dist
     S.dashDir = dir
-    -- чем короче рывок по времени, тем выше мгновенная скорость
     S.dashDur = math.clamp(dist / 95, 0.08, 0.22)
     S.dashSpeed = dist / S.dashDur
     S.dashCd = os.clock() + S.dashCool
@@ -1350,433 +1300,6 @@ track(WS.DescendantAdded:Connect(function(d))
     if not S.protectParts then return end
     if d:IsA("BasePart") and isHazName(d.Name) then pcall(protectPart, d, true) end
 end))
-
--- ============================== аура ==============================
-
-local function rainbow(h) return Color3.fromHSV(h % 1, 1, 1) end
-
-local function rainbowSeq(phase)
-    return ColorSequence.new({
-        ColorSequenceKeypoint.new(0, rainbow(phase)),
-        ColorSequenceKeypoint.new(0.5, rainbow(phase + 0.33)),
-        ColorSequenceKeypoint.new(1, rainbow(phase + 0.66)),
-    })
-end
-
-local function auraColor(off)
-    if S.auraMode == "rainbow" then return rainbow(S.auraHue + (off or 0)) end
-    return S.auraTint
-end
-
-local function auraSeq()
-    if S.auraMode == "rainbow" then return rainbowSeq(S.auraHue) end
-    return ColorSequence.new(S.auraTint)
-end
-
-local function clearAura()
-    if S.auraParts then
-        for i = 1, #S.auraParts do pcall(function() S.auraParts[i]:Destroy() end) end
-    end
-    S.auraChar, S.auraParts, S.auraSpin, S.auraRoot = nil, nil, nil, nil
-end
-
-local function auraBase(made, tex, rate)
-    local e = Instance.new("ParticleEmitter")
-    e.Texture = tex or SPARK
-    e.LightEmission = 1
-    e.LightInfluence = 0
-    e.Color = auraSeq()
-    e.Rate = rate
-    e:SetAttribute("SleepAura", true)
-    e:SetAttribute("SleepRate", rate)
-    table.insert(made, e)
-    return e
-end
-
-local function spinAtt(made, radius, y, phase)
-    local a = Instance.new("Attachment")
-    a.Name = "SleepAuraSpin"
-    a:SetAttribute("SleepAura", true)
-    a:SetAttribute("R", radius)
-    a:SetAttribute("Y", y)
-    a:SetAttribute("Ph", phase or 0)
-    a.CFrame = CFrame.new(0, y, 0) * CFrame.Angles(0, phase or 0, 0) * CFrame.new(radius, 0, 0)
-    a.Parent = S.auraRoot
-    table.insert(made, a)
-    table.insert(S.auraSpin, a)
-    return a
-end
-
-local function discAtt(made, y)
-    local a = Instance.new("Attachment")
-    a.Name = "SleepAuraDisc"
-    a.Orientation = Vector3.new(-90, 0, 0)
-    a.Position = Vector3.new(0, y, 0)
-    a:SetAttribute("SleepAura", true)
-    a.Parent = S.auraRoot
-    table.insert(made, a)
-    return a
-end
-
-local STYLE_FN = {
-    ring = function(att, made)
-        local sz = S.auraSize
-        local e = auraBase(made, SPARK, 22 * sz)
-        e.Name = "SleepAuraRing"
-        e.Shape = Enum.ParticleEmitterShape.Disc
-        e.ShapeStyle = Enum.ParticleEmitterShapeStyle.Surface
-        e.ShapePartial = 1
-        e.Lifetime = NumberRange.new(0.6, 1.1)
-        e.Speed = NumberRange.new(0.6, 2.2)
-        e.Drag = 3
-        e.Acceleration = Vector3.new(0, 2.6, 0)
-        e.Size = NumberSequence.new({
-            NumberSequenceKeypoint.new(0, 0.5 * sz),
-            NumberSequenceKeypoint.new(0.35, 0.85 * sz),
-            NumberSequenceKeypoint.new(1, 0),
-        })
-        e.Transparency = NumberSequence.new({
-            NumberSequenceKeypoint.new(0, 0.15),
-            NumberSequenceKeypoint.new(1, 1),
-        })
-        e.RotSpeed = NumberRange.new(-120, 120)
-        e.Parent = att
-    end,
-    mist = function(att, made)
-        local sz = S.auraSize
-        local e = auraBase(made, SMOKE, 9 * sz)
-        e.Name = "SleepAuraMist"
-        e.Shape = Enum.ParticleEmitterShape.Sphere
-        e.ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume
-        e.ShapeRadius = 2.2
-        e.Lifetime = NumberRange.new(1, 1.8)
-        e.Speed = NumberRange.new(0.2, 0.9)
-        e.Drag = 4
-        e.Acceleration = Vector3.new(0, 1.1, 0)
-        e.Size = NumberSequence.new({
-            NumberSequenceKeypoint.new(0, 1.1 * sz),
-            NumberSequenceKeypoint.new(1, 0),
-        })
-        e.Transparency = NumberSequence.new({
-            NumberSequenceKeypoint.new(0, 0.55),
-            NumberSequenceKeypoint.new(1, 1),
-        })
-        e.Parent = att
-    end,
-    vortex = function(att, made)
-        local sz = S.auraSize
-        local e = auraBase(made, SPARK, 30 * sz)
-        e.Name = "SleepAuraVortex"
-        e.Shape = Enum.ParticleEmitterShape.Disc
-        e.ShapeStyle = Enum.ParticleEmitterShapeStyle.Surface
-        e.ShapePartial = 1
-        e.Lifetime = NumberRange.new(0.45, 0.85)
-        e.Speed = NumberRange.new(1.6, 3.6)
-        e.Drag = 7
-        e.Acceleration = Vector3.new(0, 4.5, 0)
-        e.Size = NumberSequence.new({
-            NumberSequenceKeypoint.new(0, 0.55 * sz),
-            NumberSequenceKeypoint.new(1, 0),
-        })
-        e.Transparency = NumberSequence.new({
-            NumberSequenceKeypoint.new(0, 0.1),
-            NumberSequenceKeypoint.new(1, 1),
-        })
-        e.RotSpeed = NumberRange.new(200, 420)
-        e.Parent = att
-    end,
-    spiral = function(att, made)
-        local sz = S.auraSize
-        local s = spinAtt(made, 1.7, 0, 0)
-        local e = auraBase(made, SPARK, 55 * sz)
-        e.Name = "SleepAuraSpiral"
-        e.Lifetime = NumberRange.new(0.8, 1.3)
-        e.Speed = NumberRange.new(0.05, 0.2)
-        e.Drag = 0
-        e.Acceleration = Vector3.new(0, 1.4, 0)
-        e.Size = NumberSequence.new({
-            NumberSequenceKeypoint.new(0, 0.5 * sz),
-            NumberSequenceKeypoint.new(1, 0),
-        })
-        e.Transparency = NumberSequence.new({
-            NumberSequenceKeypoint.new(0, 0.2),
-            NumberSequenceKeypoint.new(1, 1),
-        })
-        e.Parent = s
-    end,
-    burst = function(att, made)
-        local sz = S.auraSize
-        local e = auraBase(made, SPARK, 110 * sz)
-        e.Name = "SleepAuraBurst"
-        e.Lifetime = NumberRange.new(0.3, 0.6)
-        e.Speed = NumberRange.new(4, 9)
-        e.Drag = 9
-        e.Acceleration = Vector3.new(0, -2.5, 0)
-        e.Size = NumberSequence.new({
-            NumberSequenceKeypoint.new(0, 0.45 * sz),
-            NumberSequenceKeypoint.new(1, 0),
-        })
-        e.Transparency = NumberSequence.new({
-            NumberSequenceKeypoint.new(0, 0.1),
-            NumberSequenceKeypoint.new(1, 1),
-        })
-        e.Parent = att
-    end,
-    halo = function(att, made)
-        local sz = S.auraSize
-        local d = discAtt(made, 2.6)
-        local e = auraBase(made, SPARK, 14 * sz)
-        e.Name = "SleepAuraHalo"
-        e.Shape = Enum.ParticleEmitterShape.Disc
-        e.ShapeStyle = Enum.ParticleEmitterShapeStyle.Surface
-        e.ShapePartial = 1
-        e.Lifetime = NumberRange.new(1, 1.6)
-        e.Speed = NumberRange.new(0.1, 0.4)
-        e.Acceleration = Vector3.new(0, 0.8, 0)
-        e.Size = NumberSequence.new({
-            NumberSequenceKeypoint.new(0, 0.45 * sz),
-            NumberSequenceKeypoint.new(1, 0),
-        })
-        e.Transparency = NumberSequence.new({
-            NumberSequenceKeypoint.new(0, 0.2),
-            NumberSequenceKeypoint.new(1, 1),
-        })
-        e.Parent = d
-    end,
-    orbit = function(att, made)
-        local sz = S.auraSize
-        for i = 1, 3 do
-            local s = spinAtt(made, 1.9 + i * 0.15, 0.4 * (i - 2), (i - 1) * 2.1)
-            local e = auraBase(made, SPARK, 40 * sz)
-            e.Name = "SleepAuraOrbit"
-            e.Lifetime = NumberRange.new(0.3, 0.45)
-            e.Speed = NumberRange.new(0, 0.05)
-            e.Drag = 0
-            e.Size = NumberSequence.new({
-                NumberSequenceKeypoint.new(0, 0.45 * sz),
-                NumberSequenceKeypoint.new(1, 0),
-            })
-            e.Transparency = NumberSequence.new({
-                NumberSequenceKeypoint.new(0, 0.1),
-                NumberSequenceKeypoint.new(1, 1),
-            })
-            e.Parent = s
-        end
-    end,
-    pulse = function(att, made)
-        local sz = S.auraSize
-        local e = auraBase(made, SPARK, 34 * sz)
-        e.Name = "SleepAuraPulse"
-        e:SetAttribute("SleepPulse", true)
-        e.Shape = Enum.ParticleEmitterShape.Disc
-        e.ShapeStyle = Enum.ParticleEmitterShapeStyle.Surface
-        e.ShapePartial = 1
-        e.Lifetime = NumberRange.new(0.4, 0.7)
-        e.Speed = NumberRange.new(1, 3)
-        e.Drag = 5
-        e.Acceleration = Vector3.new(0, 3, 0)
-        e.Size = NumberSequence.new({
-            NumberSequenceKeypoint.new(0, 0.6 * sz),
-            NumberSequenceKeypoint.new(1, 0),
-        })
-        e.Transparency = NumberSequence.new({
-            NumberSequenceKeypoint.new(0, 0.1),
-            NumberSequenceKeypoint.new(1, 1),
-        })
-        e.Parent = att
-    end,
-    storm = function(att, made)
-        local sz = S.auraSize
-        local e = auraBase(made, SPARK, 18 * sz)
-        e.Name = "SleepAuraStorm"
-        e.Shape = Enum.ParticleEmitterShape.Sphere
-        e.ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume
-        e.ShapeRadius = 3
-        e.Lifetime = NumberRange.new(0.5, 1)
-        e.Speed = NumberRange.new(1, 4)
-        e.Drag = 2
-        e.Acceleration = Vector3.new(0, 1.5, 0)
-        e.Size = NumberSequence.new({
-            NumberSequenceKeypoint.new(0, 0.5 * sz),
-            NumberSequenceKeypoint.new(1, 0),
-        })
-        e.Transparency = NumberSequence.new({
-            NumberSequenceKeypoint.new(0, 0.15),
-            NumberSequenceKeypoint.new(1, 1),
-        })
-        e.RotSpeed = NumberRange.new(-300, 300)
-        e.Parent = att
-    end,
-    snow = function(att, made)
-        local sz = S.auraSize
-        local e = auraBase(made, SPARK, 22 * sz)
-        e.Name = "SleepAuraSnow"
-        e.Shape = Enum.ParticleEmitterShape.Sphere
-        e.ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume
-        e.ShapeRadius = 3.2
-        e.Lifetime = NumberRange.new(1.5, 2.6)
-        e.Speed = NumberRange.new(0.1, 0.5)
-        e.Drag = 0.5
-        e.Acceleration = Vector3.new(0, -2.6, 0)
-        e.Size = NumberSequence.new({
-            NumberSequenceKeypoint.new(0, 0.35 * sz),
-            NumberSequenceKeypoint.new(1, 0.2 * sz),
-        })
-        e.Transparency = NumberSequence.new({
-            NumberSequenceKeypoint.new(0, 0.2),
-            NumberSequenceKeypoint.new(1, 1),
-        })
-        e.RotSpeed = NumberRange.new(-60, 60)
-        e.Parent = att
-    end,
-    flame = function(att, made)
-        local sz = S.auraSize
-        local e = auraBase(made, SMOKE, 32 * sz)
-        e.Name = "SleepAuraFlame"
-        e.Shape = Enum.ParticleEmitterShape.Disc
-        e.ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume
-        e.ShapePartial = 1
-        e.Lifetime = NumberRange.new(0.4, 0.8)
-        e.Speed = NumberRange.new(1, 3)
-        e.Drag = 4
-        e.Acceleration = Vector3.new(0, 6, 0)
-        e.Size = NumberSequence.new({
-            NumberSequenceKeypoint.new(0, 0.8 * sz),
-            NumberSequenceKeypoint.new(1, 0),
-        })
-        e.Transparency = NumberSequence.new({
-            NumberSequenceKeypoint.new(0, 0.25),
-            NumberSequenceKeypoint.new(1, 1),
-        })
-        e.RotSpeed = NumberRange.new(-90, 90)
-        e.Parent = att
-    end,
-    stars = function(att, made)
-        local sz = S.auraSize
-        local e = auraBase(made, SPARK, 7 * sz)
-        e.Name = "SleepAuraStars"
-        e.Shape = Enum.ParticleEmitterShape.Sphere
-        e.ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume
-        e.ShapeRadius = 2.8
-        e.Lifetime = NumberRange.new(1.5, 2.6)
-        e.Speed = NumberRange.new(0, 0.1)
-        e.Drag = 0
-        e.Size = NumberSequence.new({
-            NumberSequenceKeypoint.new(0, 0.4 * sz),
-            NumberSequenceKeypoint.new(0.5, 0.15 * sz),
-            NumberSequenceKeypoint.new(1, 0),
-        })
-        e.Transparency = NumberSequence.new({
-            NumberSequenceKeypoint.new(0, 0.1),
-            NumberSequenceKeypoint.new(0.5, 0.6),
-            NumberSequenceKeypoint.new(1, 1),
-        })
-        e.Parent = att
-    end,
-}
-
-local function applyAura(char, on)
-    if not on then clearAura() return end
-    if not char or S.auraChar == char then return end
-    clearAura()
-    local hum = char:FindFirstChildOfClass("Humanoid")
-    local root = (hum and hum.RootPart) or char:FindFirstChild("HumanoidRootPart") or char.PrimaryPart
-    if not root then return end
-
-    local made = {}
-    S.auraSpin = {}
-    S.auraRoot = root
-
-    local ok = pcall(function()
-        local att = Instance.new("Attachment")
-        att.Name = "SleepAuraAtt"
-        att.Orientation = Vector3.new(-90, 0, 0)
-        att:SetAttribute("SleepAura", true)
-        att.Parent = root
-        table.insert(made, att)
-
-        local fn = STYLE_FN[S.auraStyle] or STYLE_FN.ring
-        fn(att, made)
-
-        local light = Instance.new("PointLight")
-        light.Name = "SleepAuraLight"
-        light.Brightness = 2
-        light.Range = 12
-        light.Color = auraColor()
-        light.Parent = att
-        table.insert(made, light)
-
-        local hl = Instance.new("Highlight")
-        hl.Name = "SleepAuraHL"
-        hl.Adornee = char
-        hl.FillTransparency = 0.72
-        hl.OutlineTransparency = 0.25
-        hl.DepthMode = Enum.HighlightDepthMode.Occluded
-        hl.FillColor = auraColor()
-        hl.OutlineColor = auraColor(0.5)
-        hl.Parent = char
-        table.insert(made, hl)
-    end)
-
-    if ok then
-        S.auraChar = char
-        S.auraParts = made
-    else
-        for i = 1, #made do pcall(function() made[i]:Destroy() end) end
-        S.auraSpin, S.auraRoot = nil, nil
-    end
-end
-
-local function refreshAura()
-    clearAura()
-    if S.auraOn then
-        local c = myChar()
-        if c then pcall(applyAura, c, true) end
-    end
-end
-
-task.spawn(function()
-    local t = 0
-    while true do
-        local dt = task.wait(0.05)
-        t = t + dt
-        if S.auraChar and not S.auraChar.Parent then clearAura() end
-        if S.auraOn and S.auraChar and S.auraParts and S.auraSpin and S.auraRoot then
-            if S.auraMode == "rainbow" then
-                S.auraHue = (S.auraHue + dt * 0.22 * S.auraSpeed) % 1
-                local c = rainbow(S.auraHue)
-                local seq = rainbowSeq(S.auraHue)
-                for i = 1, #S.auraParts do
-                    local o = S.auraParts[i]
-                    if o:IsA("Highlight") then
-                        o.FillColor = c
-                        o.OutlineColor = rainbow(S.auraHue + 0.5)
-                    elseif o:IsA("PointLight") then
-                        o.Color = c
-                    elseif o:IsA("ParticleEmitter") then
-                        o.Color = seq
-                    end
-                end
-            end
-            local ph = t * S.auraSpeed * 1.6
-            for i = 1, #S.auraSpin do
-                local s = S.auraSpin[i]
-                local r = s:GetAttribute("R") or 1.5
-                local y = s:GetAttribute("Y") or 0
-                s.CFrame = CFrame.new(0, y, 0)
-                    * CFrame.Angles(0, ph + (s:GetAttribute("Ph") or 0), 0)
-                    * CFrame.new(r, 0, 0)
-            end
-            local mod = 0.55 + 0.45 * math.sin(t * 5 * S.auraSpeed)
-            for i = 1, #S.auraParts do
-                local o = S.auraParts[i]
-                if o:IsA("ParticleEmitter") and o:GetAttribute("SleepPulse") then
-                    o.Rate = (o:GetAttribute("SleepRate") or 20) * mod
-                end
-            end
-        end
-    end
-end)
 
 -- ============================== fov ==============================
 
@@ -2028,10 +1551,6 @@ local function isEmitter(d)
         or d:IsA("Smoke") or d:IsA("Fire") or d:IsA("Sparkles")
 end
 
-local function isAuraFx(d)
-    return d:GetAttribute("SleepAura") == true
-end
-
 local function isAccFx(d)
     local p = d.Parent
     local depth = 0
@@ -2044,13 +1563,14 @@ local function isAccFx(d)
 end
 
 local function isOurFx(d)
-    return isAuraFx(d) or isAccFx(d) or d:GetAttribute("SleepGrade") == true
+    return isAccFx(d) or d:GetAttribute("SleepGrade") == true
 end
 
 local function capture()
     if S.orig.done then return end
     S.orig.done = true
     pcall(function() S.orig.quality = settings().Rendering.QualityLevel end)
+    pcall(function() S.orig.mesh = settings().Rendering.MeshPartDetailLevel end)
     S.orig.shadows = Lighting.GlobalShadows
     S.orig.diffuse = Lighting.EnvironmentDiffuseScale
     S.orig.spec = Lighting.EnvironmentSpecularScale
@@ -2067,13 +1587,6 @@ local function capture()
     end
 end
 
-local function killEmitter(d)
-    if isOurFx(d) then return end
-    if not d.Enabled then return end
-    d.Enabled = false
-    table.insert(S.killedParts, d)
-end
-
 local function killFx(d)
     if isOurFx(d) then return end
     if not d.Enabled then return end
@@ -2085,9 +1598,11 @@ local function setQuality(off)
     if off then
         capture()
         pcall(function() settings().Rendering.QualityLevel = Enum.QualityLevel.Level01 end)
+        pcall(function() settings().Rendering.MeshPartDetailLevel = Enum.MeshPartDetailLevel.Level01 end)
     else
         if not S.orig.done then return end
         pcall(function() settings().Rendering.QualityLevel = S.orig.quality or Enum.QualityLevel.Automatic end)
+        pcall(function() settings().Rendering.MeshPartDetailLevel = S.orig.mesh or Enum.MeshPartDetailLevel.Level04 end)
     end
 end
 
@@ -2183,6 +1698,43 @@ local function flatPart(d)
         S.matSaved[d] = d.Material
         pcall(function() d.Material = Enum.Material.SmoothPlastic end)
     end
+    if S.texOff then
+        for _, c in ipairs(d:GetChildren()) do
+            if c:IsA("Decal") or c:IsA("Texture") then
+                if c:GetAttribute("SleepTex") == nil then
+                    pcall(function() c:SetAttribute("SleepTex", c.Texture) end)
+                end
+                if c.Texture ~= "" then pcall(function() c.Texture = "" end) end
+            end
+        end
+    end
+end
+
+local function flatTex(d)
+    if not (d:IsA("Decal") or d:IsA("Texture")) then return end
+    if d:GetAttribute("SleepTex") == nil then
+        pcall(function() d:SetAttribute("SleepTex", d.Texture) end)
+    end
+    if d.Texture ~= "" then pcall(function() d.Texture = "" end) end
+    table.insert(S.killedTex, d)
+end
+
+local function setTextures(off)
+    if off then
+        capture()
+        for _, d in ipairs(WS:GetDescendants()) do
+            if d:IsA("Decal") or d:IsA("Texture") then flatTex(d) end
+        end
+    else
+        for i = 1, #S.killedTex do
+            local d = S.killedTex[i]
+            if d.Parent then
+                local t = d:GetAttribute("SleepTex")
+                if t then pcall(function() d.Texture = t end) end
+            end
+        end
+        table.clear(S.killedTex)
+    end
 end
 
 local function sweepParts()
@@ -2221,7 +1773,6 @@ local function setCast(off)
     end
 end
 
--- рабочий кап: setfpscap, если есть; иначе точный лимитер на рендер-шаге
 local lastFrameT = os.clock()
 
 local function capStep()
@@ -2256,6 +1807,7 @@ local function syncFps()
     setCast(S.boost)
     setPostFx(S.boost and S.fxOff)
     setParticles(S.boost and S.partsOff)
+    setTextures(S.boost and S.texOff)
     setCap(S.cap)
 end
 
@@ -2283,21 +1835,20 @@ local function ensureGrade()
     applyGrade()
 end
 
-local function resetGrade()
-    S.bright, S.contrast, S.gamma = 0, 0, 1
-    applyGrade()
-end
-
-track(WS.DescendantAdded:Connect(function(d)
+track(WS.DescendantAdded:Connect(function(d))
     if not S.boost then return end
     if d:IsA("BasePart") then
         pcall(flatPart, d)
         return
     end
-    if S.partsOff and isEmitter(d) and not isOurFx(d) then pcall(killEmitter, d) end
+    if d:IsA("Decal") or d:IsA("Texture") then
+        if S.texOff then pcall(flatTex, d) end
+        return
+    end
+    if S.partsOff and isEmitter(d) and not isOurFx(d) then pcall(killFx, d) end
 end))
 
-track(Lighting.ChildAdded:Connect(function(d)
+track(Lighting.ChildAdded:Connect(function(d))
     if not S.boost then return end
     if S.fxOff and d:IsA("PostEffect") and not isOurFx(d) then pcall(killFx, d) end
 end))
@@ -2339,11 +1890,6 @@ local function enforce()
     end
 
     if n > 0 then pcall(cleanupParts, list) end
-
-    if S.auraOn then
-        local mine = LP.Character or myChar()
-        if mine then pcall(applyAura, mine, true) end
-    end
 
     if S.accCurrent ~= 0 then
         if S.accState == "ready" then
@@ -2503,27 +2049,38 @@ end))
 
 -- ============================== меню ==============================
 
-local function tw(o, t, p) TweenS:Create(o, TweenInfo.new(t), p):Play() end
+local function create(class, props, parent)
+    local o = Instance.new(class)
+    for k, v in pairs(props) do o[k] = v end
+    o.Parent = parent
+    return o
+end
 
-local function twe(o, t, p, style, dir)
-    TweenS:Create(o, TweenInfo.new(t, style or Enum.EasingStyle.Quad, dir or Enum.EasingDirection.Out), p):Play()
+local function corner(o, r)
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, r)
+    c.Parent = o
+end
+
+local function tween(o, props, t, style, dir)
+    TweenS:Create(o, TweenInfo.new(t or 0.18, style or Enum.EasingStyle.Quart, dir or Enum.EasingDirection.Out), props):Play()
 end
 
 local function ripple(parent)
-    local r = Instance.new("Frame")
-    r.Size = UDim2.fromOffset(6, 6)
-    r.Position = UDim2.new(0.5, -3, 0.5, -3)
-    r.BackgroundColor3 = ACCENT
-    r.BackgroundTransparency = 0.6
-    r.BorderSizePixel = 0
-    r.ZIndex = 6
-    r.Parent = parent
-    Instance.new("UICorner", r).CornerRadius = UDim.new(1, 0)
-    TweenS:Create(r, TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+    local r = create("Frame", {
+        Size = UDim2.fromOffset(6, 6),
+        Position = UDim2.new(0.5, -3, 0.5, -3),
+        BackgroundColor3 = ACCENT,
+        BackgroundTransparency = 0.6,
+        BorderSizePixel = 0,
+        ZIndex = 6,
+    }, parent)
+    corner(r, 999)
+    tween(r, {
         Size = UDim2.fromOffset(220, 220),
         Position = UDim2.new(0.5, -110, 0.5, -110),
         BackgroundTransparency = 1,
-    }):Play()
+    }, 0.5)
     task.delay(0.55, function() pcall(function() r:Destroy() end) end)
 end
 
@@ -2534,36 +2091,36 @@ local function status(text, color)
     S.statusLabel.Text = text
     S.statusLabel.TextColor3 = color or Color3.fromRGB(226, 160, 190)
     S.statusLabel.Position = UDim2.fromOffset(6, 2)
-    tw(S.statusLabel, 0.12, { TextTransparency = 0 })
-    twe(S.statusLabel, 0.22, { Position = UDim2.fromOffset(6, 0) })
+    tween(S.statusLabel, { TextTransparency = 0 }, 0.12)
+    tween(S.statusLabel, { Position = UDim2.fromOffset(6, 0) }, 0.22)
     task.delay(1.8, function()
-        if S.statusToken == token then tw(S.statusLabel, 0.5, { TextTransparency = 1 }) end
+        if S.statusToken == token then tween(S.statusLabel, { TextTransparency = 1 }, 0.5) end
     end)
 end
 
 local function section(text)
-    local f = Instance.new("Frame")
-    f.Size = UDim2.new(1, -8, 0, 20)
-    f.BackgroundTransparency = 1
-    f.Parent = S.panel
+    local f = create("Frame", {
+        Size = UDim2.new(1, -6, 0, 20),
+        BackgroundTransparency = 1,
+    }, S.panel)
 
-    local l = Instance.new("TextLabel")
-    l.Size = UDim2.new(0, 0, 1, 0)
-    l.AutomaticSize = Enum.AutomaticSize.X
-    l.BackgroundTransparency = 1
-    l.Font = Enum.Font.GothamBold
-    l.TextSize = 10
-    l.TextColor3 = SUB
-    l.TextXAlignment = Enum.TextXAlignment.Left
-    l.Text = text
-    l.Parent = f
+    local l = create("TextLabel", {
+        Size = UDim2.new(0, 0, 1, 0),
+        AutomaticSize = Enum.AutomaticSize.X,
+        BackgroundTransparency = 1,
+        Font = Enum.Font.GothamBold,
+        TextSize = 11,
+        TextColor3 = SUB,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        Text = text,
+    }, f)
 
-    local line = Instance.new("Frame")
-    line.Size = UDim2.new(1, 0, 0, 1)
-    line.Position = UDim2.new(0, 0, 0.5, 0)
-    line.BackgroundColor3 = STROKE
-    line.BorderSizePixel = 0
-    line.Parent = f
+    local line = create("Frame", {
+        Size = UDim2.new(1, 0, 0, 1),
+        Position = UDim2.new(0, 0, 0.5, 0),
+        BackgroundColor3 = STROKE,
+        BorderSizePixel = 0,
+    }, f)
 
     task.defer(function()
         local w = l.AbsoluteSize.X
@@ -2575,54 +2132,54 @@ local function section(text)
 end
 
 local function row(text, default, cb, h)
-    local r = Instance.new("Frame")
-    r.Size = UDim2.new(1, -8, 0, h or 46)
-    r.BackgroundColor3 = ROW
-    r.BackgroundTransparency = 0.35
-    r.BorderSizePixel = 0
-    r.ClipsDescendants = true
-    r.Parent = S.panel
-    Instance.new("UICorner", r).CornerRadius = UDim.new(0, 12)
+    local r = create("Frame", {
+        Size = UDim2.new(1, -6, 0, h or 56),
+        BackgroundColor3 = ROW,
+        BackgroundTransparency = 0.08,
+        BorderSizePixel = 0,
+        ClipsDescendants = true,
+    }, S.panel)
+    corner(r, 14)
     local sc = Instance.new("UIScale", r)
 
-    local l = Instance.new("TextLabel")
-    l.Size = UDim2.new(1, -76, 1, 0)
-    l.Position = UDim2.fromOffset(16, 0)
-    l.BackgroundTransparency = 1
-    l.Font = Enum.Font.GothamMedium
-    l.TextSize = 15
-    l.TextColor3 = TEXT
-    l.TextXAlignment = Enum.TextXAlignment.Left
-    l.Text = text
-    l.Parent = r
+    create("TextLabel", {
+        Size = UDim2.new(1, -100, 1, 0),
+        Position = UDim2.fromOffset(17, 0),
+        BackgroundTransparency = 1,
+        Font = Enum.Font.Gotham,
+        TextSize = 18,
+        TextColor3 = TEXT,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        Text = text,
+    }, r)
 
-    local t = Instance.new("Frame")
-    t.Size = UDim2.fromOffset(46, 22)
-    t.Position = UDim2.new(1, -60, 0.5, -11)
-    t.BackgroundColor3 = default and ACCENT or OFF
-    t.BorderSizePixel = 0
-    t.Parent = r
-    Instance.new("UICorner", t).CornerRadius = UDim.new(1, 0)
+    local t = create("Frame", {
+        Size = UDim2.fromOffset(64, 34),
+        Position = UDim2.new(1, -78, 0.5, -17),
+        BackgroundColor3 = default and ACCENT or OFF,
+        BorderSizePixel = 0,
+    }, r)
+    corner(t, 999)
 
-    local k = Instance.new("Frame")
-    k.Size = UDim2.fromOffset(16, 16)
-    k.Position = default and UDim2.fromOffset(27, 3) or UDim2.fromOffset(3, 3)
-    k.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-    k.BorderSizePixel = 0
-    k.Parent = t
-    Instance.new("UICorner", k).CornerRadius = UDim.new(1, 0)
+    local k = create("Frame", {
+        Size = UDim2.fromOffset(26, 26),
+        Position = default and UDim2.fromOffset(34, 4) or UDim2.fromOffset(4, 4),
+        BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+        BorderSizePixel = 0,
+    }, t)
+    corner(k, 999)
 
     local state = default
     local function paint(v)
-        tw(t, 0.16, { BackgroundColor3 = v and ACCENT or OFF })
-        twe(k, 0.2, { Position = v and UDim2.fromOffset(27, 3) or UDim2.fromOffset(3, 3) }, Enum.EasingStyle.Back)
+        tween(t, { BackgroundColor3 = v and ACCENT or OFF }, 0.16)
+        tween(k, { Position = v and UDim2.fromOffset(34, 4) or UDim2.fromOffset(4, 4) }, 0.2, Enum.EasingStyle.Back)
     end
 
-    local btn = Instance.new("TextButton")
-    btn.Size = UDim2.fromScale(1, 1)
-    btn.BackgroundTransparency = 1
-    btn.Text = ""
-    btn.Parent = r
+    local btn = create("TextButton", {
+        Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1,
+        Text = "",
+    }, r)
     btn.MouseButton1Click:Connect(function()
         state = not state
         paint(state)
@@ -2630,16 +2187,16 @@ local function row(text, default, cb, h)
     end)
     btn.MouseButton1Down:Connect(function()
         ripple(r)
-        twe(sc, 0.09, { Scale = 0.985 })
+        tween(sc, { Scale = 0.985 }, 0.09)
     end)
-    btn.MouseButton1Up:Connect(function() twe(sc, 0.16, { Scale = 1.015 }) end)
+    btn.MouseButton1Up:Connect(function() tween(sc, { Scale = 1.015 }, 0.16) end)
     btn.MouseEnter:Connect(function()
-        tw(r, 0.14, { BackgroundColor3 = ROW:Lerp(Color3.new(1, 1, 1), 0.08), BackgroundTransparency = 0.22 })
-        twe(sc, 0.16, { Scale = 1.015 })
+        tween(r, { BackgroundColor3 = ROW:Lerp(Color3.new(1, 1, 1), 0.08), BackgroundTransparency = 0 }, 0.14)
+        tween(sc, { Scale = 1.012 }, 0.16)
     end)
     btn.MouseLeave:Connect(function()
-        tw(r, 0.16, { BackgroundColor3 = ROW, BackgroundTransparency = 0.35 })
-        twe(sc, 0.16, { Scale = 1 })
+        tween(r, { BackgroundColor3 = ROW, BackgroundTransparency = 0.08 }, 0.16)
+        tween(sc, { Scale = 1 }, 0.16)
     end)
 
     return function(v)
@@ -2650,100 +2207,97 @@ local function row(text, default, cb, h)
 end
 
 local function button(text, cb, highlight)
-    local r = Instance.new("Frame")
-    r.Size = UDim2.new(1, -8, 0, 36)
-    r.BackgroundColor3 = ROW
-    r.BackgroundTransparency = 0.35
-    r.BorderSizePixel = 0
-    r.ClipsDescendants = true
-    r.Parent = S.panel
-    Instance.new("UICorner", r).CornerRadius = UDim.new(0, 12)
+    local r = create("Frame", {
+        Size = UDim2.new(1, -6, 0, 40),
+        BackgroundColor3 = ROW,
+        BackgroundTransparency = 0.08,
+        BorderSizePixel = 0,
+        ClipsDescendants = true,
+    }, S.panel)
+    corner(r, 14)
     local sc = Instance.new("UIScale", r)
 
-    local l = Instance.new("TextLabel")
-    l.Size = UDim2.fromScale(1, 1)
-    l.BackgroundTransparency = 1
-    l.Font = Enum.Font.GothamSemibold
-    l.TextSize = 13
-    l.TextColor3 = highlight and ACCENT or TEXT
-    l.Text = text
-    l.Parent = r
+    local l = create("TextLabel", {
+        Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1,
+        Font = Enum.Font.GothamSemibold,
+        TextSize = 15,
+        TextColor3 = highlight and ACCENT or TEXT,
+        Text = text,
+    }, r)
 
-    local btn = Instance.new("TextButton")
-    btn.Size = UDim2.fromScale(1, 1)
-    btn.BackgroundTransparency = 1
-    btn.Text = ""
-    btn.Parent = r
+    local btn = create("TextButton", {
+        Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1,
+        Text = "",
+    }, r)
     btn.MouseButton1Click:Connect(function()
-        tw(l, 0.1, { TextColor3 = OKC })
-        task.delay(0.25, function() tw(l, 0.2, { TextColor3 = highlight and ACCENT or TEXT }) end)
+        tween(l, { TextColor3 = OKC }, 0.1)
+        task.delay(0.25, function() tween(l, { TextColor3 = highlight and ACCENT or TEXT }, 0.2) end)
         task.spawn(withSave(function() pcall(cb) end))
     end)
     btn.MouseButton1Down:Connect(function()
         ripple(r)
-        twe(sc, 0.09, { Scale = 0.985 })
+        tween(sc, { Scale = 0.985 }, 0.09)
     end)
-    btn.MouseButton1Up:Connect(function() twe(sc, 0.16, { Scale = 1.015 }) end)
+    btn.MouseButton1Up:Connect(function() tween(sc, { Scale = 1.015 }, 0.16) end)
     btn.MouseEnter:Connect(function()
-        tw(r, 0.14, { BackgroundColor3 = ROW:Lerp(Color3.new(1, 1, 1), 0.08), BackgroundTransparency = 0.22 })
-        twe(sc, 0.16, { Scale = 1.015 })
+        tween(r, { BackgroundColor3 = ROW:Lerp(Color3.new(1, 1, 1), 0.08), BackgroundTransparency = 0 }, 0.14)
+        tween(sc, { Scale = 1.012 }, 0.16)
     end)
     btn.MouseLeave:Connect(function()
-        tw(r, 0.16, { BackgroundColor3 = ROW, BackgroundTransparency = 0.35 })
-        twe(sc, 0.16, { Scale = 1 })
+        tween(r, { BackgroundColor3 = ROW, BackgroundTransparency = 0.08 }, 0.16)
+        tween(sc, { Scale = 1 }, 0.16)
     end)
     return l
 end
 
 local function chip(parent, text, cb, color)
-    local b = Instance.new("TextButton")
-    b.BackgroundColor3 = ROW
-    b.BackgroundTransparency = 0.25
-    b.BorderSizePixel = 0
-    b.AutoButtonColor = false
-    b.ClipsDescendants = true
-    b.Font = Enum.Font.GothamBold
-    b.TextSize = 11
-    b.TextColor3 = TEXT
-    b.Text = text
-    b.Parent = parent
-    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 9)
+    local b = create("TextButton", {
+        BackgroundColor3 = ROW,
+        BackgroundTransparency = 0.05,
+        BorderSizePixel = 0,
+        AutoButtonColor = false,
+        ClipsDescendants = true,
+        Font = Enum.Font.GothamBold,
+        TextSize = 12,
+        TextColor3 = TEXT,
+        Text = text,
+    }, parent)
+    corner(b, 10)
     local sc = Instance.new("UIScale", b)
     if color then
-        local dot = Instance.new("Frame")
-        dot.Size = UDim2.fromOffset(8, 8)
-        dot.Position = UDim2.new(0, 6, 0.5, -4)
-        dot.BackgroundColor3 = color
-        dot.BorderSizePixel = 0
-        dot.ZIndex = 2
-        dot.Parent = b
-        Instance.new("UICorner", dot).CornerRadius = UDim.new(1, 0)
-        b.TextXAlignment = Enum.TextXAlignment.Center
-        b.Text = "    " .. text
+        create("Frame", {
+            Size = UDim2.fromOffset(8, 8),
+            Position = UDim2.new(0, 6, 0.5, -4),
+            BackgroundColor3 = color,
+            BorderSizePixel = 0,
+            ZIndex = 2,
+        }, b)
     end
     b.MouseButton1Click:Connect(function()
-        tw(b, 0.1, { BackgroundColor3 = ACCENT, TextColor3 = BG })
-        task.delay(0.22, function() tw(b, 0.24, { BackgroundColor3 = ROW, TextColor3 = TEXT }) end)
+        tween(b, { BackgroundColor3 = ACCENT, TextColor3 = BG }, 0.1)
+        task.delay(0.22, function() tween(b, { BackgroundColor3 = ROW, TextColor3 = TEXT }, 0.24) end)
         task.spawn(withSave(function() pcall(cb) end))
     end)
-    b.MouseButton1Down:Connect(function() twe(sc, 0.09, { Scale = 0.94 }) end)
-    b.MouseButton1Up:Connect(function() twe(sc, 0.16, { Scale = 1.04 }) end)
+    b.MouseButton1Down:Connect(function() tween(sc, { Scale = 0.94 }, 0.09) end)
+    b.MouseButton1Up:Connect(function() tween(sc, { Scale = 1.04 }, 0.16) end)
     b.MouseEnter:Connect(function()
-        tw(b, 0.14, { BackgroundColor3 = ROW:Lerp(Color3.new(1, 1, 1), 0.1), BackgroundTransparency = 0.12 })
-        twe(sc, 0.16, { Scale = 1.04 })
+        tween(b, { BackgroundColor3 = ROW:Lerp(Color3.new(1, 1, 1), 0.1), BackgroundTransparency = 0 }, 0.14)
+        tween(sc, { Scale = 1.04 }, 0.16)
     end)
     b.MouseLeave:Connect(function()
-        tw(b, 0.16, { BackgroundColor3 = ROW, BackgroundTransparency = 0.25 })
-        twe(sc, 0.16, { Scale = 1 })
+        tween(b, { BackgroundColor3 = ROW, BackgroundTransparency = 0.05 }, 0.16)
+        tween(sc, { Scale = 1 }, 0.16)
     end)
     return b
 end
 
-local function gridBox(rows, cols)
-    local f = Instance.new("Frame")
-    f.Size = UDim2.new(1, -8, 0, rows * 40)
-    f.BackgroundTransparency = 1
-    f.Parent = S.panel
+local function chipGrid(rows, cols)
+    local f = create("Frame", {
+        Size = UDim2.new(1, -6, 0, rows * 40),
+        BackgroundTransparency = 1,
+    }, S.panel)
     local g = Instance.new("UIGridLayout", f)
     g.CellSize = UDim2.new(1 / cols, -4, 0, 36)
     g.CellPadding = UDim2.fromOffset(4, 4)
@@ -2751,55 +2305,55 @@ local function gridBox(rows, cols)
 end
 
 local function slider(text, min, max, default, cb, step, fmt)
-    local r = Instance.new("Frame")
-    r.Size = UDim2.new(1, -8, 0, 48)
-    r.BackgroundColor3 = ROW
-    r.BackgroundTransparency = 0.35
-    r.BorderSizePixel = 0
-    r.Parent = S.panel
-    Instance.new("UICorner", r).CornerRadius = UDim.new(0, 12)
+    local r = create("Frame", {
+        Size = UDim2.new(1, -6, 0, 56),
+        BackgroundColor3 = ROW,
+        BackgroundTransparency = 0.08,
+        BorderSizePixel = 0,
+    }, S.panel)
+    corner(r, 14)
 
-    local l = Instance.new("TextLabel")
-    l.Size = UDim2.new(1, -58, 0, 18)
-    l.Position = UDim2.fromOffset(16, 7)
-    l.BackgroundTransparency = 1
-    l.Font = Enum.Font.GothamMedium
-    l.TextSize = 13
-    l.TextColor3 = TEXT
-    l.TextXAlignment = Enum.TextXAlignment.Left
-    l.Text = text
-    l.Parent = r
+    create("TextLabel", {
+        Size = UDim2.new(1, -80, 0, 20),
+        Position = UDim2.fromOffset(17, 8),
+        BackgroundTransparency = 1,
+        Font = Enum.Font.Gotham,
+        TextSize = 15,
+        TextColor3 = TEXT,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        Text = text,
+    }, r)
 
-    local v = Instance.new("TextLabel")
-    v.Size = UDim2.fromOffset(50, 18)
-    v.Position = UDim2.new(1, -58, 0, 7)
-    v.BackgroundTransparency = 1
-    v.Font = Enum.Font.GothamBold
-    v.TextSize = 12
-    v.TextColor3 = ACCENT
-    v.TextXAlignment = Enum.TextXAlignment.Right
-    v.Text = fmt and fmt(default) or tostring(default)
-    v.Parent = r
+    local v = create("TextLabel", {
+        Size = UDim2.fromOffset(60, 20),
+        Position = UDim2.new(1, -74, 0, 8),
+        BackgroundTransparency = 1,
+        Font = Enum.Font.GothamBold,
+        TextSize = 14,
+        TextColor3 = ACCENT,
+        TextXAlignment = Enum.TextXAlignment.Right,
+        Text = fmt and fmt(default) or tostring(default),
+    }, r)
 
-    local bar = Instance.new("Frame")
-    bar.Size = UDim2.new(1, -32, 0, 5)
-    bar.Position = UDim2.fromOffset(16, 34)
-    bar.BackgroundColor3 = OFF
-    bar.BorderSizePixel = 0
-    bar.Parent = r
-    Instance.new("UICorner", bar).CornerRadius = UDim.new(1, 0)
+    local bar = create("Frame", {
+        Size = UDim2.new(1, -34, 0, 6),
+        Position = UDim2.fromOffset(17, 40),
+        BackgroundColor3 = OFF,
+        BorderSizePixel = 0,
+    }, r)
+    corner(bar, 999)
 
-    local fill = Instance.new("Frame")
-    fill.Size = UDim2.fromScale((default - min) / (max - min), 1)
-    fill.BackgroundColor3 = ACCENT
-    fill.BorderSizePixel = 0
-    fill.Parent = bar
-    Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
+    local fill = create("Frame", {
+        Size = UDim2.fromScale((default - min) / (max - min), 1),
+        BackgroundColor3 = ACCENT,
+        BorderSizePixel = 0,
+    }, bar)
+    corner(fill, 999)
 
     local drag = false
     local wrapped = withSave(function(val) pcall(cb, val) end)
     local function setX(x)
-        local rel = math.clamp((x - bar.AbsolutePosition.X) / bar.AbsoluteSize.X, 0, 1)
+        local rel = math.clamp((x - bar.AbsolutePosition.X) / math.max(bar.AbsoluteSize.X, 1), 0, 1)
         local raw = min + (max - min) * rel
         local val = step and (math.floor(raw / step + 0.5) * step) or math.floor(raw + 0.5)
         v.Text = fmt and fmt(val) or tostring(val)
@@ -2830,48 +2384,48 @@ local function slider(text, min, max, default, cb, step, fmt)
 end
 
 local function textbox(text, default, cb)
-    local r = Instance.new("Frame")
-    r.Size = UDim2.new(1, -8, 0, 54)
-    r.BackgroundColor3 = ROW
-    r.BackgroundTransparency = 0.35
-    r.BorderSizePixel = 0
-    r.Parent = S.panel
-    Instance.new("UICorner", r).CornerRadius = UDim.new(0, 12)
+    local r = create("Frame", {
+        Size = UDim2.new(1, -6, 0, 60),
+        BackgroundColor3 = ROW,
+        BackgroundTransparency = 0.08,
+        BorderSizePixel = 0,
+    }, S.panel)
+    corner(r, 14)
 
-    local l = Instance.new("TextLabel")
-    l.Size = UDim2.new(1, -24, 0, 15)
-    l.Position = UDim2.fromOffset(16, 7)
-    l.BackgroundTransparency = 1
-    l.Font = Enum.Font.GothamSemibold
-    l.TextSize = 10
-    l.TextColor3 = SUB
-    l.TextXAlignment = Enum.TextXAlignment.Left
-    l.Text = text
-    l.Parent = r
+    create("TextLabel", {
+        Size = UDim2.new(1, -26, 0, 15),
+        Position = UDim2.fromOffset(17, 8),
+        BackgroundTransparency = 1,
+        Font = Enum.Font.GothamSemibold,
+        TextSize = 11,
+        TextColor3 = SUB,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        Text = text,
+    }, r)
 
-    local box = Instance.new("TextBox")
-    box.Size = UDim2.new(1, -32, 0, 24)
-    box.Position = UDim2.fromOffset(16, 24)
-    box.BackgroundColor3 = BG
-    box.BorderSizePixel = 0
-    box.Font = Enum.Font.GothamMedium
-    box.TextSize = 11
-    box.TextColor3 = TEXT
-    box.TextXAlignment = Enum.TextXAlignment.Left
-    box.PlaceholderText = "id или rbxasset://..."
-    box.PlaceholderColor3 = SUB
-    box.Text = default or ""
-    box.ClearTextOnFocus = false
-    box.Parent = r
-    Instance.new("UICorner", box).CornerRadius = UDim.new(0, 7)
+    local box = create("TextBox", {
+        Size = UDim2.new(1, -34, 0, 26),
+        Position = UDim2.fromOffset(17, 26),
+        BackgroundColor3 = BG,
+        BorderSizePixel = 0,
+        Font = Enum.Font.Gotham,
+        TextSize = 12,
+        TextColor3 = TEXT,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        PlaceholderText = "id или rbxasset://...",
+        PlaceholderColor3 = SUB,
+        Text = default or "",
+        ClearTextOnFocus = false,
+    }, r)
+    corner(box, 8)
     local bs = Instance.new("UIStroke", box)
     bs.Color = STROKE
     bs.Thickness = 1
     bs.Transparency = 0.35
 
-    box.Focused:Connect(function() tw(bs, 0.14, { Color = ACCENT, Transparency = 0 }) end)
+    box.Focused:Connect(function() tween(bs, { Color = ACCENT, Transparency = 0 }, 0.14) end)
     box.FocusLost:Connect(function()
-        tw(bs, 0.16, { Color = STROKE, Transparency = 0.35 })
+        tween(bs, { Color = STROKE, Transparency = 0.35 }, 0.16)
         task.spawn(withSave(function() pcall(cb, box.Text) end))
     end)
     return box
@@ -2882,8 +2436,6 @@ local function setBg(on)
     if S.bgWrap then S.bgWrap.Visible = on end
 end
 
--- фон тянем из Decal-ассета: сначала GetObjects -> Decal.Texture,
--- rbxthumb идёт как мгновенная заглушка, пока грузится настоящая текстура
 local function applyBgImage(txt)
     txt = (txt or ""):gsub("%s", "")
     S.bgImage = txt
@@ -2944,16 +2496,10 @@ local function setOpen(force)
     if S.open then
         S.shell.Visible = true
         S.shell.BackgroundTransparency = 1
-        S.shell.Size = UDim2.fromOffset(572, 420)
-        TweenS:Create(S.shell, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-            BackgroundTransparency = 0.1,
-            Size = UDim2.fromOffset(620, 470),
-        }):Play()
+        S.shell.Size = UDim2.fromOffset(740, 500)
+        tween(S.shell, { BackgroundTransparency = 0.08, Size = UDim2.fromOffset(780, 530) }, 0.3, Enum.EasingStyle.Back)
     else
-        TweenS:Create(S.shell, TweenInfo.new(0.17, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
-            BackgroundTransparency = 1,
-            Size = UDim2.fromOffset(590, 440),
-        }):Play()
+        tween(S.shell, { BackgroundTransparency = 1, Size = UDim2.fromOffset(750, 512) }, 0.17, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
         task.delay(0.19, function() if not S.open and S.shell then S.shell.Visible = false end end)
     end
 end
@@ -2963,18 +2509,21 @@ local function setTab(id)
     for k, p in pairs(S.pages) do
         if k == id then
             p.Visible = true
-            p.Position = UDim2.fromOffset(6, 104)
-            twe(p, 0.18, { Position = UDim2.fromOffset(6, 98) })
+            p.Position = UDim2.fromOffset(12, 208)
+            tween(p, { Position = UDim2.fromOffset(12, 202) }, 0.18)
         else
             p.Visible = false
         end
     end
     for k, b in pairs(S.tabBtns) do
         if k == id then
-            tw(b, 0.16, { BackgroundColor3 = ACCENT, TextColor3 = Color3.fromRGB(20, 16, 28), BackgroundTransparency = 0 })
+            tween(b, { BackgroundColor3 = ACCENT, TextColor3 = Color3.fromRGB(20, 17, 30), BackgroundTransparency = 0 }, 0.16)
         else
-            tw(b, 0.16, { BackgroundColor3 = ROW, TextColor3 = SUB, BackgroundTransparency = 0.45 })
+            tween(b, { BackgroundColor3 = ROW, TextColor3 = Color3.fromRGB(210, 205, 220), BackgroundTransparency = 0.08 }, 0.16)
         end
+    end
+    for _, t in ipairs(TABS) do
+        if t.id == id and S.categoryLabel then S.categoryLabel.Text = string.upper(t.label) end
     end
 end
 
@@ -2991,9 +2540,9 @@ local function setHud(on)
     if on then
         S.hudFrame.Visible = true
         S.hudFrame.BackgroundTransparency = 1
-        twe(S.hudFrame, 0.22, { BackgroundTransparency = 0.12 })
+        tween(S.hudFrame, { BackgroundTransparency = 0.12 }, 0.22)
     else
-        twe(S.hudFrame, 0.16, { BackgroundTransparency = 1 })
+        tween(S.hudFrame, { BackgroundTransparency = 1 }, 0.16)
         task.delay(0.17, function() if not S.hudOn and S.hudFrame then S.hudFrame.Visible = false end end)
     end
 end
@@ -3002,19 +2551,15 @@ local function buildHud()
     local cam = WS.CurrentCamera
     local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
 
-    S.hudFrame = Instance.new("Frame")
-    S.hudFrame.Size = UDim2.fromOffset(132, 58)
-    S.hudFrame.BackgroundColor3 = BG
-    S.hudFrame.BackgroundTransparency = 0.12
-    S.hudFrame.BorderSizePixel = 0
-    S.hudFrame.Visible = false
-    S.hudFrame.Parent = S.gui
-    Instance.new("UICorner", S.hudFrame).CornerRadius = UDim.new(0, 10)
-
-    local g = Instance.new("UIGradient")
-    g.Color = ColorSequence.new(Color3.fromRGB(20, 18, 28), Color3.fromRGB(10, 10, 14))
-    g.Rotation = 90
-    g.Parent = S.hudFrame
+    S.hudFrame = create("Frame", {
+        Size = UDim2.fromOffset(132, 58),
+        BackgroundColor3 = BG,
+        BackgroundTransparency = 0.12,
+        BorderSizePixel = 0,
+        Visible = false,
+        ZIndex = 5,
+    }, S.gui)
+    corner(S.hudFrame, 10)
 
     local st = Instance.new("UIStroke", S.hudFrame)
     st.Thickness = 1
@@ -3023,46 +2568,42 @@ local function buildHud()
     sg.Color = ColorSequence.new(ACCENT, ACCENT2)
     sg.Parent = st
 
-    if S.hudPos then
-        S.hudFrame.Position = UDim2.fromOffset(S.hudPos.X, S.hudPos.Y)
-    else
-        S.hudFrame.Position = UDim2.fromOffset(vp.X - 152, 70)
-    end
+    S.hudFrame.Position = S.hudPos
+        and UDim2.fromOffset(S.hudPos.X, S.hudPos.Y)
+        or UDim2.fromOffset(vp.X - 152, 70)
 
-    local title = Instance.new("TextLabel")
-    title.Size = UDim2.new(1, -14, 0, 12)
-    title.Position = UDim2.fromOffset(8, 5)
-    title.BackgroundTransparency = 1
-    title.Font = Enum.Font.GothamBold
-    title.TextSize = 8
-    title.TextColor3 = SUB
-    title.TextXAlignment = Enum.TextXAlignment.Left
-    title.Text = "SLEEP STATS"
-    title.Parent = S.hudFrame
+    create("TextLabel", {
+        Size = UDim2.new(1, -14, 0, 12),
+        Position = UDim2.fromOffset(8, 5),
+        BackgroundTransparency = 1,
+        Font = Enum.Font.GothamBold,
+        TextSize = 8,
+        TextColor3 = SUB,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        Text = "SLEEP STATS",
+    }, S.hudFrame)
 
     local function line(y, label)
-        local nl = Instance.new("TextLabel")
-        nl.Size = UDim2.fromOffset(48, 16)
-        nl.Position = UDim2.fromOffset(9, y)
-        nl.BackgroundTransparency = 1
-        nl.Font = Enum.Font.GothamBold
-        nl.TextSize = 9
-        nl.TextColor3 = SUB
-        nl.TextXAlignment = Enum.TextXAlignment.Left
-        nl.Text = label
-        nl.Parent = S.hudFrame
-
-        local nv = Instance.new("TextLabel")
-        nv.Size = UDim2.fromOffset(58, 16)
-        nv.Position = UDim2.new(1, -68, 0, y)
-        nv.BackgroundTransparency = 1
-        nv.Font = Enum.Font.GothamBlack
-        nv.TextSize = 12
-        nv.TextColor3 = TEXT
-        nv.TextXAlignment = Enum.TextXAlignment.Right
-        nv.Text = "--"
-        nv.Parent = S.hudFrame
-        return nv
+        create("TextLabel", {
+            Size = UDim2.fromOffset(48, 16),
+            Position = UDim2.fromOffset(9, y),
+            BackgroundTransparency = 1,
+            Font = Enum.Font.GothamBold,
+            TextSize = 9,
+            TextColor3 = SUB,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            Text = label,
+        }, S.hudFrame)
+        return create("TextLabel", {
+            Size = UDim2.fromOffset(58, 16),
+            Position = UDim2.new(1, -68, 0, y),
+            BackgroundTransparency = 1,
+            Font = Enum.Font.GothamBlack,
+            TextSize = 12,
+            TextColor3 = TEXT,
+            TextXAlignment = Enum.TextXAlignment.Right,
+            Text = "--",
+        }, S.hudFrame)
     end
 
     S.hudFps = line(18, "FPS")
@@ -3131,81 +2672,80 @@ local function hudLoop()
 end
 
 local function build()
-    S.gui = Instance.new("ScreenGui")
-    S.gui.Name = "Sleepscript"
-    S.gui.ResetOnSpawn = false
-    S.gui.IgnoreGuiInset = true
-    S.gui.DisplayOrder = 1000000
-    S.gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    S.gui = create("ScreenGui", {
+        Name = "Sleepscript",
+        ResetOnSpawn = false,
+        IgnoreGuiInset = true,
+        DisplayOrder = 1000000,
+        ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+    }, nil)
     genv().Sleepscript = S.gui
     if not stealthGui(S.gui) then S.gui.Parent = LP:WaitForChild("PlayerGui") end
 
     pcall(ensureGrade)
 
-    local shell = Instance.new("Frame")
-    shell.Position = UDim2.fromOffset(24, 60)
-    shell.Size = UDim2.fromOffset(620, 470)
-    shell.BackgroundColor3 = Color3.fromRGB(13, 11, 17)
-    shell.BackgroundTransparency = 0.1
-    shell.BorderSizePixel = 0
-    shell.Visible = false
-    shell.ClipsDescendants = true
-    shell.Parent = S.gui
+    local shell = create("Frame", {
+        Position = UDim2.new(0.5, -390, 0.5, -265),
+        Size = UDim2.fromOffset(780, 530),
+        BackgroundColor3 = BG,
+        BackgroundTransparency = 0.08,
+        BorderSizePixel = 0,
+        ClipsDescendants = true,
+        Visible = false,
+    }, S.gui)
+    corner(shell, 18)
     S.shell = shell
-    Instance.new("UICorner", shell).CornerRadius = UDim.new(0, 18)
 
-    local st = Instance.new("UIStroke", shell)
-    st.Thickness = 1
-    st.Transparency = 0.45
+    local st = create("UIStroke", {
+        Thickness = 1.2,
+        Transparency = 0.72,
+    }, shell)
     local stg = Instance.new("UIGradient")
     stg.Color = ColorSequence.new({
-        ColorSequenceKeypoint.new(0, Color3.fromRGB(146, 96, 200)),
-        ColorSequenceKeypoint.new(0.5, Color3.fromRGB(60, 48, 74)),
-        ColorSequenceKeypoint.new(1, Color3.fromRGB(190, 120, 170)),
+        ColorSequenceKeypoint.new(0, ACCENT),
+        ColorSequenceKeypoint.new(0.5, Color3.fromRGB(72, 62, 100)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(220, 140, 200)),
     })
     stg.Parent = st
 
-    local bgWrap = Instance.new("Frame")
-    bgWrap.Name = "SleepBG"
-    bgWrap.Size = UDim2.fromScale(1, 1)
-    bgWrap.BackgroundColor3 = Color3.fromRGB(18, 14, 22)
-    bgWrap.BorderSizePixel = 0
-    bgWrap.ZIndex = 0
-    bgWrap.ClipsDescendants = true
-    bgWrap.Visible = true
-    bgWrap.Parent = shell
+    local bgWrap = create("Frame", {
+        Size = UDim2.fromScale(1, 1),
+        BackgroundColor3 = Color3.fromRGB(12, 10, 20),
+        BorderSizePixel = 0,
+        ClipsDescendants = true,
+        ZIndex = 0,
+    }, shell)
     S.bgWrap = bgWrap
     S.bgOn = true
 
-    local bgImg = Instance.new("ImageLabel")
-    bgImg.Name = "SleepBGImage"
-    bgImg.Size = UDim2.fromScale(1.25, 1.25)
-    bgImg.Position = UDim2.fromScale(-0.125, -0.125)
-    bgImg.BackgroundTransparency = 1
-    bgImg.BorderSizePixel = 0
-    bgImg.ScaleType = Enum.ScaleType.Crop
-    bgImg.ImageTransparency = 0
-    bgImg.ZIndex = 1
-    bgImg.Parent = bgWrap
+    local bgImg = create("ImageLabel", {
+        Size = UDim2.fromScale(1.25, 1.25),
+        Position = UDim2.fromScale(-0.125, -0.125),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ScaleType = Enum.ScaleType.Crop,
+        ImageTransparency = 0.72,
+        ZIndex = 1,
+    }, bgWrap)
     S.bgImg = bgImg
     pcall(applyBgImage, S.bgImage)
 
-    local bgDim = Instance.new("Frame")
-    bgDim.Size = UDim2.fromScale(1, 1)
-    bgDim.BackgroundColor3 = Color3.fromRGB(10, 8, 14)
-    bgDim.BackgroundTransparency = 0.45
-    bgDim.BorderSizePixel = 0
-    bgDim.ZIndex = 2
-    bgDim.Parent = bgWrap
+    local dim = create("Frame", {
+        Size = UDim2.fromScale(1, 1),
+        BackgroundColor3 = Color3.fromRGB(12, 10, 20),
+        BackgroundTransparency = 0.22,
+        BorderSizePixel = 0,
+        ZIndex = 2,
+    }, bgWrap)
 
-    local bgGrad = Instance.new("UIGradient")
-    bgGrad.Rotation = 90
-    bgGrad.Transparency = NumberSequence.new({
-        NumberSequenceKeypoint.new(0, 0.2),
-        NumberSequenceKeypoint.new(0.55, 0.5),
-        NumberSequenceKeypoint.new(1, 0.25),
+    local grad = Instance.new("UIGradient")
+    grad.Rotation = 90
+    grad.Transparency = NumberSequence.new({
+        NumberSequenceKeypoint.new(0, 0.1),
+        NumberSequenceKeypoint.new(0.55, 0.55),
+        NumberSequenceKeypoint.new(1, 0.15),
     })
-    bgGrad.Parent = bgDim
+    grad.Parent = dim
 
     task.spawn(function()
         local t = 0
@@ -3221,171 +2761,185 @@ local function build()
         end
     end)
 
-    local head = Instance.new("Frame")
-    head.Size = UDim2.new(1, 0, 0, 56)
-    head.BackgroundTransparency = 1
-    head.ZIndex = 3
-    head.Parent = shell
+    local head = create("Frame", {
+        Size = UDim2.new(1, 0, 0, 85),
+        BackgroundTransparency = 1,
+        ZIndex = 3,
+    }, shell)
 
-    local dot = Instance.new("Frame")
-    dot.Size = UDim2.fromOffset(11, 11)
-    dot.Position = UDim2.fromOffset(22, 23)
-    dot.BackgroundColor3 = Color3.fromRGB(232, 126, 162)
-    dot.BorderSizePixel = 0
-    dot.Parent = head
-    Instance.new("UICorner", dot).CornerRadius = UDim.new(1, 0)
+    local dot = create("Frame", {
+        Size = UDim2.fromOffset(13, 13),
+        Position = UDim2.fromOffset(27, 35),
+        BackgroundColor3 = Color3.fromRGB(220, 100, 175),
+        BorderSizePixel = 0,
+    }, head)
+    corner(dot, 999)
     task.spawn(function()
         while dot.Parent do
-            twe(dot, 0.9, { BackgroundTransparency = 0.5 })
+            tween(dot, { BackgroundTransparency = 0.5 }, 0.9)
             task.wait(0.95)
-            twe(dot, 0.9, { BackgroundTransparency = 0 })
+            tween(dot, { BackgroundTransparency = 0 }, 0.9)
             task.wait(0.95)
         end
     end)
 
-    local title = Instance.new("TextLabel")
-    title.Size = UDim2.new(1, -120, 1, 0)
-    title.Position = UDim2.fromOffset(42, 0)
-    title.BackgroundTransparency = 1
-    title.Font = Enum.Font.GothamBlack
-    title.TextSize = 17
-    title.TextColor3 = TEXT
-    title.TextXAlignment = Enum.TextXAlignment.Left
-    title.TextYAlignment = Enum.TextYAlignment.Center
-    title.Text = "SLEEPSCRIPT"
-    title.Parent = head
+    create("TextLabel", {
+        Position = UDim2.fromOffset(50, 20),
+        Size = UDim2.fromOffset(400, 45),
+        BackgroundTransparency = 1,
+        Text = "SLEEPSCRIPT",
+        TextColor3 = TEXT,
+        TextSize = 27,
+        Font = Enum.Font.GothamBold,
+        TextXAlignment = Enum.TextXAlignment.Left,
+    }, head)
 
-    local close = Instance.new("TextButton")
-    close.Size = UDim2.fromOffset(30, 30)
-    close.Position = UDim2.new(1, -42, 0, 13)
-    close.BackgroundColor3 = ROW
-    close.BackgroundTransparency = 0.3
-    close.BorderSizePixel = 0
-    close.AutoButtonColor = false
-    close.Font = Enum.Font.GothamBold
-    close.TextSize = 16
-    close.TextColor3 = TEXT
-    close.Text = "x"
-    close.Parent = head
-    Instance.new("UICorner", close).CornerRadius = UDim.new(0, 9)
+    local close = create("TextButton", {
+        Size = UDim2.fromOffset(44, 44),
+        Position = UDim2.new(1, -60, 0, 20),
+        BackgroundColor3 = ROW,
+        BackgroundTransparency = 0.08,
+        Text = "×",
+        TextColor3 = TEXT,
+        TextSize = 28,
+        Font = Enum.Font.GothamBold,
+        AutoButtonColor = false,
+    }, head)
+    corner(close, 12)
     close.MouseButton1Click:Connect(function() setOpen(false) end)
-    close.MouseEnter:Connect(function() tw(close, 0.14, { BackgroundColor3 = Color3.fromRGB(126, 42, 74), BackgroundTransparency = 0.1 }) end)
-    close.MouseLeave:Connect(function() tw(close, 0.14, { BackgroundColor3 = ROW, BackgroundTransparency = 0.3 }) end)
+    close.MouseEnter:Connect(function() tween(close, { BackgroundColor3 = Color3.fromRGB(126, 42, 74), BackgroundTransparency = 0 }, 0.14) end)
+    close.MouseLeave:Connect(function() tween(close, { BackgroundColor3 = ROW, BackgroundTransparency = 0.08 }, 0.14) end)
 
-    local bar = Instance.new("Frame")
-    bar.Size = UDim2.new(1, -14, 0, 32)
-    bar.Position = UDim2.fromOffset(7, 60)
-    bar.BackgroundTransparency = 1
-    bar.ZIndex = 3
-    bar.Parent = shell
-    local bl = Instance.new("UIListLayout", bar)
-    bl.FillDirection = Enum.FillDirection.Horizontal
-    bl.Padding = UDim.new(0, 5)
-    bl.SortOrder = Enum.SortOrder.LayoutOrder
+    local tabBar = create("Frame", {
+        Position = UDim2.fromOffset(12, 85),
+        Size = UDim2.new(1, -24, 0, 55),
+        BackgroundTransparency = 1,
+        ZIndex = 3,
+    }, shell)
+
+    local tl = Instance.new("UIListLayout")
+    tl.FillDirection = Enum.FillDirection.Horizontal
+    tl.Padding = UDim.new(0, 7)
+    tl.SortOrder = Enum.SortOrder.LayoutOrder
+    tl.Parent = tabBar
+
+    create("Frame", {
+        Position = UDim2.fromOffset(12, 151),
+        Size = UDim2.new(1, -24, 0, 1),
+        BackgroundColor3 = Color3.fromRGB(130, 125, 150),
+        BackgroundTransparency = 0.45,
+        BorderSizePixel = 0,
+        ZIndex = 3,
+    }, shell)
+
+    S.categoryLabel = create("TextLabel", {
+        Position = UDim2.fromOffset(13, 162),
+        Size = UDim2.new(1, -26, 0, 35),
+        BackgroundTransparency = 1,
+        Text = "ВНЕШНОСТЬ",
+        TextColor3 = Color3.fromRGB(195, 190, 210),
+        TextSize = 16,
+        Font = Enum.Font.GothamBold,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        ZIndex = 3,
+    }, shell)
 
     for i, t in ipairs(TABS) do
-        local b = Instance.new("TextButton")
-        b.Size = UDim2.fromOffset(74, 32)
-        b.LayoutOrder = i
-        b.BackgroundColor3 = ROW
-        b.BackgroundTransparency = 0.45
-        b.BorderSizePixel = 0
-        b.AutoButtonColor = false
-        b.Font = Enum.Font.GothamBold
-        b.TextSize = 12
-        b.TextColor3 = SUB
-        b.Text = t.label
-        b.Parent = bar
-        Instance.new("UICorner", b).CornerRadius = UDim.new(0, 9)
+        local b = create("TextButton", {
+            Name = t.id,
+            Size = UDim2.new(1 / #TABS, -7, 1, 0),
+            LayoutOrder = i,
+            BackgroundColor3 = ROW,
+            BackgroundTransparency = 0.08,
+            Text = t.label,
+            TextColor3 = Color3.fromRGB(210, 205, 220),
+            TextSize = 13,
+            Font = Enum.Font.GothamBold,
+            AutoButtonColor = false,
+            ZIndex = 3,
+        }, tabBar)
+        corner(b, 12)
         local bsc = Instance.new("UIScale", b)
         S.tabBtns[t.id] = b
         b.MouseButton1Click:Connect(function() setTab(t.id) end)
-        b.MouseEnter:Connect(function()
-            twe(bsc, 0.16, { Scale = 1.05 })
-            if S.activeTab ~= t.id then tw(b, 0.14, { TextColor3 = TEXT }) end
-        end)
-        b.MouseLeave:Connect(function()
-            twe(bsc, 0.16, { Scale = 1 })
-            if S.activeTab ~= t.id then tw(b, 0.14, { TextColor3 = SUB }) end
-        end)
+        b.MouseEnter:Connect(function() tween(bsc, { Scale = 1.05 }, 0.16) end)
+        b.MouseLeave:Connect(function() tween(bsc, { Scale = 1 }, 0.16) end)
 
-        local p = Instance.new("ScrollingFrame")
-        p.Size = UDim2.new(1, -12, 1, -122)
-        p.Position = UDim2.fromOffset(6, 98)
-        p.BackgroundTransparency = 1
-        p.BorderSizePixel = 0
-        p.ScrollBarThickness = 3
-        p.ScrollBarImageColor3 = ACCENT
-        p.ScrollBarImageTransparency = 0.3
-        p.ScrollingDirection = Enum.ScrollingDirection.Y
-        p.CanvasSize = UDim2.new()
-        p.AutomaticCanvasSize = Enum.AutomaticSize.Y
-        p.Visible = false
-        p.ZIndex = 3
-        p.Parent = shell
+        local p = create("ScrollingFrame", {
+            Size = UDim2.new(1, -24, 1, -216),
+            Position = UDim2.fromOffset(12, 202),
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            ScrollBarThickness = 3,
+            ScrollBarImageColor3 = ACCENT,
+            ScrollBarImageTransparency = 0.3,
+            ScrollingDirection = Enum.ScrollingDirection.Y,
+            CanvasSize = UDim2.new(),
+            AutomaticCanvasSize = Enum.AutomaticSize.Y,
+            Visible = false,
+            ZIndex = 3,
+        }, shell)
         local lay = Instance.new("UIListLayout", p)
-        lay.Padding = UDim.new(0, 7)
+        lay.Padding = UDim.new(0, 9)
         S.pages[t.id] = p
     end
 
-    local foot = Instance.new("Frame")
-    foot.Size = UDim2.new(1, -16, 0, 18)
-    foot.Position = UDim2.new(0, 8, 1, -26)
-    foot.BackgroundTransparency = 1
-    foot.ZIndex = 3
-    foot.Parent = shell
+    local foot = create("Frame", {
+        Size = UDim2.new(1, -24, 0, 18),
+        Position = UDim2.new(0, 12, 1, -26),
+        BackgroundTransparency = 1,
+        ZIndex = 4,
+    }, shell)
 
-    S.statusLabel = Instance.new("TextLabel")
-    S.statusLabel.Size = UDim2.new(1, -160, 1, 0)
-    S.statusLabel.Position = UDim2.fromOffset(8, 0)
-    S.statusLabel.BackgroundTransparency = 1
-    S.statusLabel.Font = Enum.Font.GothamBold
-    S.statusLabel.TextSize = 10
-    S.statusLabel.TextColor3 = Color3.fromRGB(236, 176, 200)
-    S.statusLabel.TextXAlignment = Enum.TextXAlignment.Left
-    S.statusLabel.TextTransparency = 1
-    S.statusLabel.Text = ""
-    S.statusLabel.Parent = foot
+    S.statusLabel = create("TextLabel", {
+        Size = UDim2.new(1, -170, 1, 0),
+        BackgroundTransparency = 1,
+        Font = Enum.Font.GothamBold,
+        TextSize = 10,
+        TextColor3 = Color3.fromRGB(236, 176, 200),
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextTransparency = 1,
+        Text = "",
+    }, foot)
 
-    local hint = Instance.new("TextLabel")
-    hint.Size = UDim2.fromOffset(150, 18)
-    hint.Position = UDim2.new(1, -158, 0, 0)
-    hint.BackgroundTransparency = 1
-    hint.Font = Enum.Font.GothamBold
-    hint.TextSize = 10
-    hint.TextColor3 = SUB
-    hint.TextXAlignment = Enum.TextXAlignment.Right
-    hint.Text = "Z меню · X камера"
-    hint.Parent = foot
+    create("TextLabel", {
+        Size = UDim2.fromOffset(160, 18),
+        Position = UDim2.new(1, -160, 0, 0),
+        BackgroundTransparency = 1,
+        Font = Enum.Font.GothamBold,
+        TextSize = 10,
+        TextColor3 = SUB,
+        TextXAlignment = Enum.TextXAlignment.Right,
+        Text = "Z меню · X камера · H hud",
+    }, foot)
 
+    -- Внешка
     S.panel = S.pages.look
     section("ВНЕШКА")
     S.setHeadless = row("Headless", CONFIG.headless, function(v)
         CONFIG.headless = v
         if v and not CONFIG.force and S.setForce then S.setForce(true) end
-        for i = 1, #targets() do
-            local c = S.tmpList[i]
-            pcall(applyHeadless, c, v)
-        end
+        local list = targets()
+        for i = 1, #list do pcall(applyHeadless, list[i], v) end
         status(v and "headless включён" or "headless выключен")
     end)
     S.setKorR = row("Korblox правая нога", CONFIG.korbloxRight, function(v)
         CONFIG.korbloxRight = v
         if v and not CONFIG.force and S.setForce then S.setForce(true) end
-        for i = 1, #targets() do
-            pcall(applyKorbloxRight, S.tmpList[i], v)
-        end
+        local list = targets()
+        for i = 1, #list do pcall(applyKorbloxRight, list[i], v) end
         status(v and "правая нога: korblox" or "правая нога: обычная")
     end)
     S.setForce = row("Жёсткая фиксация", CONFIG.force, function(v)
         CONFIG.force = v
         enforce()
         status(v and "фиксация: жёсткая" or "фиксация: мягкая")
-    end, 42)
+    end, 50)
 
+    -- Голова
     S.panel = S.pages.head
     section("АКСЕССУАРЫ")
-    local ag = gridBox(5, 2)
+    local ag = chipGrid(5, 2)
     for _, a in ipairs(ACCS) do
         chip(ag, a.name, function()
             setAcc(a.id)
@@ -3398,15 +2952,15 @@ local function build()
         status("аксессуар снят")
     end)
 
-    S.accInfo = Instance.new("TextLabel")
-    S.accInfo.Size = UDim2.new(1, -8, 0, 18)
-    S.accInfo.BackgroundTransparency = 1
-    S.accInfo.Font = Enum.Font.GothamBold
-    S.accInfo.TextSize = 10
-    S.accInfo.TextColor3 = SUB
-    S.accInfo.TextXAlignment = Enum.TextXAlignment.Left
-    S.accInfo.Text = "шляпа: не надета"
-    S.accInfo.Parent = S.pages.head
+    S.accInfo = create("TextLabel", {
+        Size = UDim2.new(1, -6, 0, 18),
+        BackgroundTransparency = 1,
+        Font = Enum.Font.GothamBold,
+        TextSize = 10,
+        TextColor3 = SUB,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        Text = "шляпа: не надета",
+    }, S.pages.head)
 
     S.visOffset = slider("Смещение", -0.6, 1.2, S.accOffsetY, function(v)
         S.accOffsetY = v
@@ -3417,6 +2971,7 @@ local function build()
         applyAccAlpha()
     end, 0.05, function(v) return tostring(math.floor(v * 100 + 0.5)) .. "%" end)
 
+    -- Движение
     S.panel = S.pages.move
     section("ПРЫЖОК")
     S.setInf = row("Бесконечный прыжок", CONFIG.infJump, function(v)
@@ -3449,7 +3004,7 @@ local function build()
             end
         end
     end, 1)
-    local modeBox = gridBox(1, 4)
+    local modeBox = chipGrid(1, 4)
     local modeChips = {}
     local function paintMode()
         for k, b in pairs(modeChips) do
@@ -3471,11 +3026,7 @@ local function build()
         local b = chip(modeBox, m.t, function()
             S.speedMode = m.id
             paintMode()
-            if m.id == "cframe" then
-                status("режим: CFrame (Evade / Violence District)")
-            else
-                status("режим: " .. m.t)
-            end
+            status("режим: " .. m.t)
         end)
         modeChips[m.id] = b
     end
@@ -3506,6 +3057,7 @@ local function build()
         end)
     end)
 
+    -- Камера
     S.panel = S.pages.cam
     section("КАМЕРА")
     S.visFov = slider("FOV", 40, 120, S.fovTarget, function(v)
@@ -3518,47 +3070,64 @@ local function build()
         status(v and "камера: третье лицо" or "камера: обычная")
     end)
 
-    local skyPage = S.pages.sky
-    local sl = skyPage:FindFirstChildOfClass("UIListLayout")
-    if sl then sl:Destroy() end
-    local grid = Instance.new("UIGridLayout", skyPage)
-    grid.CellSize = UDim2.new(0.333, -4, 0, 34)
-    grid.CellPadding = UDim2.fromOffset(4, 4)
-    S.panel = skyPage
-    button("Выкл", function() applySky("off") status("небо: выкл") end)
-    button("Ночь", function() applySky("night") status("небо: ночь") end)
-    button("Космос", function() applySky("space") status("небо: космос") end)
-    button("Закат", function() applySky("sunset") status("небо: закат") end)
-    button("Сумерки", function() applySky("dusk") status("небо: сумерки") end)
-    button("Классика", function() applySky("classic") status("небо: классика") end)
-    button("Пасмурно", function() applySky("overcast") status("небо: пасмурно") end)
-    button("Пустота", function() applySky("void") status("небо: пустота") end)
-    button("Инферно", function() applySky("inferno") status("небо: инферно") end)
-    button("Лёд", function() applySky("ice") status("небо: лёд") end)
-    button("Матрица", function() applySky("matrix") status("небо: матрица") end)
-    button("Кровь", function() applySky("blood") status("небо: кровь") end)
+    -- Небо
+    S.panel = S.pages.sky
+    section("НЕБО")
+    local sg2 = chipGrid(6, 2)
+    for _, p in ipairs({
+        { t = "Выкл",     id = "off" },
+        { t = "Ночь",     id = "night" },
+        { t = "Космос",   id = "space" },
+        { t = "Закат",    id = "sunset" },
+        { t = "Сумерки",  id = "dusk" },
+        { t = "Классика", id = "classic" },
+        { t = "Пасмурно", id = "overcast" },
+        { t = "Пустота",  id = "void" },
+        { t = "Инферно",  id = "inferno" },
+        { t = "Лёд",      id = "ice" },
+        { t = "Матрица",  id = "matrix" },
+        { t = "Кровь",    id = "blood" },
+    }) do
+        chip(sg2, p.t, function()
+            applySky(p.id)
+            status("небо: " .. p.t:lower())
+        end)
+    end
 
+    -- FPS
     S.panel = S.pages.fps
-    section("FPS")
+    section("FPS BOOST")
     S.setBoost = row("FPS Boost", S.boost, function(v)
         S.boost = v
-        if v then S.shadowsOff, S.fxOff, S.partsOff = true, true, true end
+        if v then S.shadowsOff, S.fxOff, S.partsOff, S.texOff = true, true, true, true end
+        if S.rowShadow then pcall(S.rowShadow, S.shadowsOff) end
+        if S.rowFx then pcall(S.rowFx, S.fxOff) end
+        if S.rowParts then pcall(S.rowParts, S.partsOff) end
+        if S.rowTex then pcall(S.rowTex, S.texOff) end
         syncFps()
         status(v and "boost включён" or "boost выключен")
-    end)
+    end, 50)
     S.rowShadow = row("Тени off", S.shadowsOff, function(v)
         S.shadowsOff = v
         setShadows(S.boost and v)
-    end, 40)
-    S.rowFx = row("Эффекты off", S.fxOff, function(v)
+    end, 44)
+    S.rowFx = row("Постэффекты off", S.fxOff, function(v)
         S.fxOff = v
         setPostFx(S.boost and v)
-    end, 40)
+    end, 44)
     S.rowParts = row("Частицы off", S.partsOff, function(v)
         S.partsOff = v
         setParticles(S.boost and v)
-    end, 40)
+    end, 44)
+    S.rowTex = row("Текстуры off", S.texOff, function(v)
+        S.texOff = v
+        setTextures(S.boost and v)
+    end, 44)
+    S.visCap = slider("Лимит FPS", 30, 360, S.cap, function(v)
+        setCap(v)
+    end, 10)
 
+    -- Прочее
     S.panel = S.pages.misc
     section("HUD")
     S.setHudRow = row("Счётчик FPS и пинга", S.hudOn, function(v)
@@ -3582,7 +3151,14 @@ local function build()
         S.godHealth = v
         if v then healNow() end
         status(v and "здоровье зафиксировано" or "здоровье свободно")
-    end, 40)
+    end, 44)
+    section("ФОН")
+    S.visBgSpeed = slider("Скорость фона", 0, 3, S.bgSpeed, function(v)
+        S.bgSpeed = v
+    end, 0.1, function(v) return string.format("%.1f", v) end)
+    textbox("Картинка фона (id)", S.bgImage, function(t)
+        applyBgImage(t)
+    end)
     section("СОХРАНЕНИЕ")
     button("Сохранить настройки", function()
         if saveNow() then
@@ -3627,7 +3203,6 @@ local function build()
         pcall(function() CAS:UnbindAction("SleepHud") end)
         pcall(function() CAS:UnbindAction("SleepThird") end)
         pcall(function() CAS:UnbindAction("SleepDash") end)
-        pcall(clearAura)
         pcall(restoreNoclip)
         pcall(saveNow)
         if S.gradeFx then pcall(function() S.gradeFx:Destroy() end) end
@@ -3647,7 +3222,6 @@ end
 
 task.spawn(hudLoop)
 
--- индикатор состояния шляпы
 task.spawn(function()
     while true do
         task.wait(0.5)
@@ -3713,9 +3287,10 @@ local function applyCfg()
             if S.rowShadow then pcall(S.rowShadow, c.shadowsOff ~= false) end
             if S.rowFx then pcall(S.rowFx, c.fxOff ~= false) end
             if S.rowParts then pcall(S.rowParts, c.partsOff ~= false) end
+            if S.rowTex then pcall(S.rowTex, c.texOff ~= false) end
         end
     end
-    if type(c.cap) == "number" then S.cap = c.cap end
+    if type(c.cap) == "number" and S.visCap then S.visCap(c.cap) setCap(c.cap) end
 
     if type(c.sky) == "string" and c.sky ~= "off" then pcall(applySky, c.sky) end
 
@@ -3784,16 +3359,3 @@ task.wait(1.2)
 pcall(enforce)
 
 print("[Sleep] готово")
-
-end, function(e)
-    local tb = ""
-    if debug and debug.traceback then
-        pcall(function() tb = "\n" .. tostring(debug.traceback("", 2)) end)
-    end
-    return tostring(e) .. tb
-end)
-
-if not okTop then
-    print("[Sleep] ОШИБКА:", errTop)
-    showFatal(errTop)
-end
