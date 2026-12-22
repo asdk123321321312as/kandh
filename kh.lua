@@ -1,4 +1,4 @@
--- Sleepscript хуй
+-- Sleepscript
 
 print("[Sleep] старт")
 
@@ -100,7 +100,7 @@ local S = {
     accCurrent = 0, accOffsetY = 0, accAttr = "SleepHatPart", accLast = "не запускалось",
     accTemplate = nil, accState = "idle", accMountAt = 0, accFailAt = 0, accCache = {},
     accAlpha = 0, accGen = 0, accNode = nil, accHead = nil, accHandle = nil, accAtt = nil,
-    accOffsetCF = nil,
+    accOffsetCF = nil, accInfo = nil,
     weldMode = false,
     hidingNow = false, origT = "SleepOrigT", partsFolder = nil,
 
@@ -475,6 +475,8 @@ local function myChar()
     return nil
 end
 
+-- голова ищется жёстко: напрямую, по имени, затем через сустав Neck.
+-- HumanoidRootPart НЕ используется, иначе шляпа висит на корпусе и не крутится
 local function headPartOf(char)
     if not char then return nil end
     local h = char:FindFirstChild("Head")
@@ -486,10 +488,16 @@ local function headPartOf(char)
     for _, d in ipairs(char:GetDescendants()) do
         if d:IsA("BasePart") and d.Name:lower() == "head" then return d end
     end
+    local neck = char:FindFirstChild("Neck")
+    if neck and neck:IsA("Motor6D") and neck.Part1 and neck.Part1:IsA("BasePart") then
+        return neck.Part1
+    end
     local hum = char:FindFirstChildOfClass("Humanoid")
-    local root = hum and hum.RootPart
-    if root then return root end
-    return char.PrimaryPart
+    if hum then
+        local n = hum:FindFirstChild("Neck")
+        if n and n:IsA("Motor6D") and n.Part1 and n.Part1:IsA("BasePart") then return n.Part1 end
+    end
+    return nil
 end
 
 -- ============================== аксессуары ==============================
@@ -633,32 +641,8 @@ local function hatAttachment(handle)
     return handle:FindFirstChildWhichIsA("Attachment")
 end
 
-local function accJoint()
-    local handle = S.accHandle
-    if handle then
-        local w = handle:FindFirstChild("SleepAccWeld") or handle:FindFirstChild("AccessoryWeld")
-        if w then return w end
-    end
-    local head = S.accHead
-    if head then return head:FindFirstChild("SleepAccWeld") end
-    return nil
-end
-
--- свой Motor6D — только как страховка, если нативное крепление не встало
-local function weldAccTo(head, handle, offset)
-    if not head or not handle then return end
-    local a = head:FindFirstChild("SleepAccWeld")
-    if a then pcall(function() a:Destroy() end) end
-    local b = handle:FindFirstChild("SleepAccWeld")
-    if b then pcall(function() b:Destroy() end) end
-    local nw = Instance.new("Motor6D")
-    nw.Name = "SleepAccWeld"
-    nw.Part0 = head
-    nw.Part1 = handle
-    nw.C0 = offset
-    nw.C1 = CFrame.new()
-    nw.Parent = head
-    return nw
+local function accBaseOffset(head)
+    return CFrame.new(0, head.Size.Y * 0.5 + S.accOffsetY, 0)
 end
 
 local function rebindAcc()
@@ -667,9 +651,9 @@ local function rebindAcc()
     local handle = S.accHandle
     if not head or not handle or not handle.Parent then return end
     S.accHead = head
-    if not S.accOffsetCF then S.accOffsetCF = CFrame.new(0, head.Size.Y * 0.5 + S.accOffsetY, 0) end
+    S.accOffsetCF = accBaseOffset(head)
+    handle.Anchored = true
     handle.CFrame = head.CFrame * S.accOffsetCF
-    weldAccTo(head, handle, S.accOffsetCF)
 end
 
 local function syncAccPose()
@@ -678,14 +662,11 @@ local function syncAccPose()
     if not handle or not handle.Parent then return end
     local head = headPartOf(LP.Character or myChar())
     if not head then return end
-    if head ~= S.accHead then
+    if head ~= S.accHead or not S.accOffsetCF then
         rebindAcc()
         return
     end
-    local w = accJoint()
-    if w and (w.Part0 == head or w.Part1 == head) then return end
-    S.accOffsetCF = S.accOffsetCF or CFrame.new(0, head.Size.Y * 0.5 + S.accOffsetY, 0)
-    weldAccTo(head, handle, S.accOffsetCF)
+    if not handle.Anchored then handle.Anchored = true end
     handle.CFrame = head.CFrame * S.accOffsetCF
 end
 
@@ -697,9 +678,8 @@ function mountAcc()
     end
     if hasAcc() then return end
     local char = LP.Character or myChar()
-    local hum = char and char:FindFirstChildOfClass("Humanoid")
     local head = headPartOf(char)
-    if not char or not head or not hum then
+    if not char or not head then
         S.accLast = "нет головы"
         return
     end
@@ -707,7 +687,6 @@ function mountAcc()
     local src = handleFrom(tpl)
     if not src then S.accState = "failed" S.accFailAt = os.clock() return end
 
-    -- собираем настоящий Accessory: так шляпу можно повесить нативным путём
     local acc = Instance.new("Accessory")
     acc.Name = "SleepHat"
     acc.Archivable = true
@@ -746,40 +725,23 @@ function mountAcc()
         if biggest < 0.25 then handle.Size = handle.Size * (0.6 / math.max(biggest, 0.01)) end
     end
 
-    local att = hatAttachment(handle)
-    if not att then
-        att = Instance.new("Attachment")
-        att.Name = "HatAttachment"
-        att.Parent = handle
-    end
-
-    local lift = head.Size.Y * 0.5 + S.accOffsetY
-    att.CFrame = att.CFrame - Vector3.new(0, lift, 0)
-
     S.accHead = head
     S.accHandle = handle
-    S.accAtt = att
+    S.accAtt = hatAttachment(handle)
     S.accNode = acc
-    S.accOffsetCF = CFrame.new(0, lift, 0)
+    S.accOffsetCF = accBaseOffset(head)
 
-    pcall(function() hum:AddAccessory(acc) end)
-    if not acc.Parent then acc.Parent = char end
+    -- без суставов к голове: только жёсткая привязка и ведение каждый кадр
+    handle.Anchored = true
+    handle.CFrame = head.CFrame * S.accOffsetCF
+    acc.Parent = char
+    if not acc.Parent then acc.Parent = getFolder() end
 
-    task.defer(function()
-        if not hasAcc() then return end
-        local w = accJoint()
-        if w and (w.Part0 == head or w.Part1 == head) then
-            S.accOffsetCF = head.CFrame:Inverse() * handle.CFrame
-        else
-            handle.CFrame = head.CFrame * S.accOffsetCF
-            weldAccTo(head, handle, S.accOffsetCF)
-        end
-        pcall(accAlphaApply, acc)
-        S.accLast = "надет"
-    end)
+    pcall(accAlphaApply, acc)
+    S.accLast = "надет"
 end
 
--- жёстко держим шляпу на голове каждый кадр: поворот и позиция наследуются
+-- ведём шляпу за головой каждый кадр: поворот наследуется всегда
 track(RunS.RenderStepped:Connect(function()
     if S.accCurrent == 0 then return end
     if not hasAcc() then return end
@@ -787,22 +749,15 @@ track(RunS.RenderStepped:Connect(function()
     if not h or not h.Parent then return end
     local head = headPartOf(LP.Character or myChar())
     if not head then return end
-    local off = S.accOffsetCF
-    if not off then return end
-    if head ~= S.accHead then
+    if head ~= S.accHead or not S.accOffsetCF then
         S.accHead = head
-        off = CFrame.new(0, head.Size.Y * 0.5 + S.accOffsetY, 0)
-        S.accOffsetCF = off
+        S.accOffsetCF = accBaseOffset(head)
     end
-    local want = head.CFrame * off
-    h.CFrame = want
-    local w = accJoint()
-    if not w or (w.Part0 ~= head and w.Part1 ~= head) then
-        weldAccTo(head, h, off)
-    end
+    if not h.Anchored then h.Anchored = true end
+    h.CFrame = head.CFrame * S.accOffsetCF
 end))
 
--- сторож: игра может снести ноду или велд, персонаж может пересоздаться
+-- сторож: игра может снести ноду, персонаж может пересоздаться
 task.spawn(function()
     while true do
         task.wait(0.2)
@@ -1000,14 +955,12 @@ local function cleanupParts(list)
     for _, p in ipairs(S.partsFolder:GetChildren()) do
         if p:GetAttribute(S.tailAttr) then continue end
 
-        -- аксессуар: жив, пока его велд висит на живом персонаже
         if p:GetAttribute(S.accAttr) then
             local h = p:IsA("BasePart") and p or p:FindFirstChild("Handle", true)
-            local w = h and (h:FindFirstChild("SleepAccWeld") or h:FindFirstChild("AccessoryWeld"))
             local alive = false
-            if w and w.Part1 then
+            if h and h.Parent then
                 for i = 1, #list do
-                    if w.Part1:IsDescendantOf(list[i]) then
+                    if h:IsDescendantOf(list[i]) then
                         alive = true
                         break
                     end
@@ -1387,7 +1340,7 @@ task.spawn(function()
     end
 end)
 
-track(WS.DescendantAdded:Connect(function(d)
+track(WS.DescendantAdded:Connect(function(d))
     if not S.protectParts then return end
     if d:IsA("BasePart") and isHazName(d.Name) then pcall(protectPart, d, true) end
 end))
@@ -2584,7 +2537,7 @@ end
 
 local function section(text)
     local f = Instance.new("Frame")
-    f.Size = UDim2.new(1, -8, 0, 18)
+    f.Size = UDim2.new(1, -8, 0, 20)
     f.BackgroundTransparency = 1
     f.Parent = S.panel
 
@@ -2593,7 +2546,7 @@ local function section(text)
     l.AutomaticSize = Enum.AutomaticSize.X
     l.BackgroundTransparency = 1
     l.Font = Enum.Font.GothamBold
-    l.TextSize = 9
+    l.TextSize = 10
     l.TextColor3 = SUB
     l.TextXAlignment = Enum.TextXAlignment.Left
     l.Text = text
@@ -2609,37 +2562,37 @@ end
 
 local function row(text, default, cb, h)
     local r = Instance.new("Frame")
-    r.Size = UDim2.new(1, -8, 0, h or 30)
+    r.Size = UDim2.new(1, -8, 0, h or 44)
     r.BackgroundColor3 = ROW
-    r.BackgroundTransparency = 0.28
+    r.BackgroundTransparency = 0.35
     r.BorderSizePixel = 0
     r.ClipsDescendants = true
     r.Parent = S.panel
-    Instance.new("UICorner", r).CornerRadius = UDim.new(0, 8)
+    Instance.new("UICorner", r).CornerRadius = UDim.new(0, 10)
     local sc = Instance.new("UIScale", r)
 
     local l = Instance.new("TextLabel")
-    l.Size = UDim2.new(1, -56, 1, 0)
-    l.Position = UDim2.fromOffset(10, 0)
+    l.Size = UDim2.new(1, -70, 1, 0)
+    l.Position = UDim2.fromOffset(14, 0)
     l.BackgroundTransparency = 1
     l.Font = Enum.Font.GothamSemibold
-    l.TextSize = 12
+    l.TextSize = 13
     l.TextColor3 = TEXT
     l.TextXAlignment = Enum.TextXAlignment.Left
     l.Text = text
     l.Parent = r
 
     local t = Instance.new("Frame")
-    t.Size = UDim2.fromOffset(32, 16)
-    t.Position = UDim2.new(1, -42, 0.5, -8)
+    t.Size = UDim2.fromOffset(40, 20)
+    t.Position = UDim2.new(1, -54, 0.5, -10)
     t.BackgroundColor3 = default and ACCENT or OFF
     t.BorderSizePixel = 0
     t.Parent = r
     Instance.new("UICorner", t).CornerRadius = UDim.new(1, 0)
 
     local k = Instance.new("Frame")
-    k.Size = UDim2.fromOffset(10, 10)
-    k.Position = default and UDim2.fromOffset(19, 3) or UDim2.fromOffset(3, 3)
+    k.Size = UDim2.fromOffset(14, 14)
+    k.Position = default and UDim2.fromOffset(23, 3) or UDim2.fromOffset(3, 3)
     k.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
     k.BorderSizePixel = 0
     k.Parent = t
@@ -2648,7 +2601,7 @@ local function row(text, default, cb, h)
     local state = default
     local function paint(v)
         tw(t, 0.16, { BackgroundColor3 = v and ACCENT or OFF })
-        twe(k, 0.2, { Position = v and UDim2.fromOffset(19, 3) or UDim2.fromOffset(3, 3) }, Enum.EasingStyle.Back)
+        twe(k, 0.2, { Position = v and UDim2.fromOffset(23, 3) or UDim2.fromOffset(3, 3) }, Enum.EasingStyle.Back)
     end
 
     local btn = Instance.new("TextButton")
@@ -2667,11 +2620,11 @@ local function row(text, default, cb, h)
     end)
     btn.MouseButton1Up:Connect(function() twe(sc, 0.16, { Scale = 1.015 }) end)
     btn.MouseEnter:Connect(function()
-        tw(r, 0.14, { BackgroundColor3 = ROW:Lerp(Color3.new(1, 1, 1), 0.08), BackgroundTransparency = 0.14 })
+        tw(r, 0.14, { BackgroundColor3 = ROW:Lerp(Color3.new(1, 1, 1), 0.08), BackgroundTransparency = 0.22 })
         twe(sc, 0.16, { Scale = 1.015 })
     end)
     btn.MouseLeave:Connect(function()
-        tw(r, 0.16, { BackgroundColor3 = ROW, BackgroundTransparency = 0.28 })
+        tw(r, 0.16, { BackgroundColor3 = ROW, BackgroundTransparency = 0.35 })
         twe(sc, 0.16, { Scale = 1 })
     end)
 
@@ -2684,20 +2637,20 @@ end
 
 local function button(text, cb, highlight)
     local r = Instance.new("Frame")
-    r.Size = UDim2.new(1, -8, 0, 28)
+    r.Size = UDim2.new(1, -8, 0, 34)
     r.BackgroundColor3 = ROW
-    r.BackgroundTransparency = 0.28
+    r.BackgroundTransparency = 0.35
     r.BorderSizePixel = 0
     r.ClipsDescendants = true
     r.Parent = S.panel
-    Instance.new("UICorner", r).CornerRadius = UDim.new(0, 8)
+    Instance.new("UICorner", r).CornerRadius = UDim.new(0, 10)
     local sc = Instance.new("UIScale", r)
 
     local l = Instance.new("TextLabel")
     l.Size = UDim2.fromScale(1, 1)
     l.BackgroundTransparency = 1
     l.Font = Enum.Font.GothamSemibold
-    l.TextSize = 11
+    l.TextSize = 12
     l.TextColor3 = highlight and ACCENT or TEXT
     l.Text = text
     l.Parent = r
@@ -2718,11 +2671,11 @@ local function button(text, cb, highlight)
     end)
     btn.MouseButton1Up:Connect(function() twe(sc, 0.16, { Scale = 1.015 }) end)
     btn.MouseEnter:Connect(function()
-        tw(r, 0.14, { BackgroundColor3 = ROW:Lerp(Color3.new(1, 1, 1), 0.08), BackgroundTransparency = 0.14 })
+        tw(r, 0.14, { BackgroundColor3 = ROW:Lerp(Color3.new(1, 1, 1), 0.08), BackgroundTransparency = 0.22 })
         twe(sc, 0.16, { Scale = 1.015 })
     end)
     btn.MouseLeave:Connect(function()
-        tw(r, 0.16, { BackgroundColor3 = ROW, BackgroundTransparency = 0.28 })
+        tw(r, 0.16, { BackgroundColor3 = ROW, BackgroundTransparency = 0.35 })
         twe(sc, 0.16, { Scale = 1 })
     end)
     return l
@@ -2731,21 +2684,21 @@ end
 local function chip(parent, text, cb, color)
     local b = Instance.new("TextButton")
     b.BackgroundColor3 = ROW
-    b.BackgroundTransparency = 0.2
+    b.BackgroundTransparency = 0.25
     b.BorderSizePixel = 0
     b.AutoButtonColor = false
     b.ClipsDescendants = true
     b.Font = Enum.Font.GothamBold
-    b.TextSize = 9
+    b.TextSize = 10
     b.TextColor3 = TEXT
     b.Text = text
     b.Parent = parent
-    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
+    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 8)
     local sc = Instance.new("UIScale", b)
     if color then
         local dot = Instance.new("Frame")
         dot.Size = UDim2.fromOffset(8, 8)
-        dot.Position = UDim2.new(0, 5, 0.5, -4)
+        dot.Position = UDim2.new(0, 6, 0.5, -4)
         dot.BackgroundColor3 = color
         dot.BorderSizePixel = 0
         dot.ZIndex = 2
@@ -2762,11 +2715,11 @@ local function chip(parent, text, cb, color)
     b.MouseButton1Down:Connect(function() twe(sc, 0.09, { Scale = 0.94 }) end)
     b.MouseButton1Up:Connect(function() twe(sc, 0.16, { Scale = 1.04 }) end)
     b.MouseEnter:Connect(function()
-        tw(b, 0.14, { BackgroundColor3 = ROW:Lerp(Color3.new(1, 1, 1), 0.1), BackgroundTransparency = 0.08 })
+        tw(b, 0.14, { BackgroundColor3 = ROW:Lerp(Color3.new(1, 1, 1), 0.1), BackgroundTransparency = 0.12 })
         twe(sc, 0.16, { Scale = 1.04 })
     end)
     b.MouseLeave:Connect(function()
-        tw(b, 0.16, { BackgroundColor3 = ROW, BackgroundTransparency = 0.2 })
+        tw(b, 0.16, { BackgroundColor3 = ROW, BackgroundTransparency = 0.25 })
         twe(sc, 0.16, { Scale = 1 })
     end)
     return b
@@ -2774,49 +2727,49 @@ end
 
 local function gridBox(rows, cols)
     local f = Instance.new("Frame")
-    f.Size = UDim2.new(1, -8, 0, rows * 30)
+    f.Size = UDim2.new(1, -8, 0, rows * 36)
     f.BackgroundTransparency = 1
     f.Parent = S.panel
     local g = Instance.new("UIGridLayout", f)
-    g.CellSize = UDim2.new(1 / cols, -4, 0, 26)
+    g.CellSize = UDim2.new(1 / cols, -4, 0, 32)
     g.CellPadding = UDim2.fromOffset(4, 4)
     return f
 end
 
 local function slider(text, min, max, default, cb, step, fmt)
     local r = Instance.new("Frame")
-    r.Size = UDim2.new(1, -8, 0, 40)
+    r.Size = UDim2.new(1, -8, 0, 46)
     r.BackgroundColor3 = ROW
-    r.BackgroundTransparency = 0.3
+    r.BackgroundTransparency = 0.35
     r.BorderSizePixel = 0
     r.Parent = S.panel
-    Instance.new("UICorner", r).CornerRadius = UDim.new(0, 8)
+    Instance.new("UICorner", r).CornerRadius = UDim.new(0, 10)
 
     local l = Instance.new("TextLabel")
-    l.Size = UDim2.new(1, -50, 0, 16)
-    l.Position = UDim2.fromOffset(10, 5)
+    l.Size = UDim2.new(1, -54, 0, 18)
+    l.Position = UDim2.fromOffset(14, 6)
     l.BackgroundTransparency = 1
     l.Font = Enum.Font.GothamSemibold
-    l.TextSize = 11
+    l.TextSize = 12
     l.TextColor3 = TEXT
     l.TextXAlignment = Enum.TextXAlignment.Left
     l.Text = text
     l.Parent = r
 
     local v = Instance.new("TextLabel")
-    v.Size = UDim2.fromOffset(44, 16)
-    v.Position = UDim2.new(1, -52, 0, 5)
+    v.Size = UDim2.fromOffset(48, 18)
+    v.Position = UDim2.new(1, -56, 0, 6)
     v.BackgroundTransparency = 1
     v.Font = Enum.Font.GothamBold
-    v.TextSize = 11
+    v.TextSize = 12
     v.TextColor3 = ACCENT
     v.TextXAlignment = Enum.TextXAlignment.Right
     v.Text = fmt and fmt(default) or tostring(default)
     v.Parent = r
 
     local bar = Instance.new("Frame")
-    bar.Size = UDim2.new(1, -20, 0, 4)
-    bar.Position = UDim2.fromOffset(10, 27)
+    bar.Size = UDim2.new(1, -28, 0, 5)
+    bar.Position = UDim2.fromOffset(14, 32)
     bar.BackgroundColor3 = OFF
     bar.BorderSizePixel = 0
     bar.Parent = r
@@ -2864,15 +2817,16 @@ end
 
 local function textbox(text, default, cb)
     local r = Instance.new("Frame")
-    r.Size = UDim2.new(1, -8, 0, 46)
+    r.Size = UDim2.new(1, -8, 0, 52)
     r.BackgroundColor3 = ROW
+    r.BackgroundTransparency = 0.35
     r.BorderSizePixel = 0
     r.Parent = S.panel
-    Instance.new("UICorner", r).CornerRadius = UDim.new(0, 8)
+    Instance.new("UICorner", r).CornerRadius = UDim.new(0, 10)
 
     local l = Instance.new("TextLabel")
-    l.Size = UDim2.new(1, -20, 0, 14)
-    l.Position = UDim2.fromOffset(10, 5)
+    l.Size = UDim2.new(1, -24, 0, 15)
+    l.Position = UDim2.fromOffset(14, 6)
     l.BackgroundTransparency = 1
     l.Font = Enum.Font.GothamSemibold
     l.TextSize = 10
@@ -2882,8 +2836,8 @@ local function textbox(text, default, cb)
     l.Parent = r
 
     local box = Instance.new("TextBox")
-    box.Size = UDim2.new(1, -20, 0, 19)
-    box.Position = UDim2.fromOffset(10, 22)
+    box.Size = UDim2.new(1, -24, 0, 22)
+    box.Position = UDim2.fromOffset(14, 24)
     box.BackgroundColor3 = BG
     box.BorderSizePixel = 0
     box.Font = Enum.Font.GothamMedium
@@ -2943,7 +2897,6 @@ local function applyBgImage(txt)
     pcall(function() game:GetService("ContentProvider"):PreloadAsync({ img }) end)
 
     task.spawn(function()
-        -- пробуем достать настоящий Texture деки
         local real
         local ok, objs = pcall(function() return game:GetObjects("rbxassetid://" .. id) end)
         if ok and objs then
@@ -2987,15 +2940,15 @@ local function setOpen(force)
     if S.open then
         S.shell.Visible = true
         S.shell.BackgroundTransparency = 1
-        S.shell.Size = UDim2.fromOffset(462, 330)
+        S.shell.Size = UDim2.fromOffset(572, 420)
         TweenS:Create(S.shell, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
             BackgroundTransparency = 0.05,
-            Size = UDim2.fromOffset(500, 360),
+            Size = UDim2.fromOffset(620, 480),
         }):Play()
     else
         TweenS:Create(S.shell, TweenInfo.new(0.17, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
             BackgroundTransparency = 1,
-            Size = UDim2.fromOffset(472, 340),
+            Size = UDim2.fromOffset(590, 450),
         }):Play()
         task.delay(0.19, function() if not S.open and S.shell then S.shell.Visible = false end end)
     end
@@ -3006,17 +2959,17 @@ local function setTab(id)
     for k, p in pairs(S.pages) do
         if k == id then
             p.Visible = true
-            p.Position = UDim2.fromOffset(4, 78)
-            twe(p, 0.18, { Position = UDim2.fromOffset(4, 72) })
+            p.Position = UDim2.fromOffset(6, 100)
+            twe(p, 0.18, { Position = UDim2.fromOffset(6, 94) })
         else
             p.Visible = false
         end
     end
     for k, b in pairs(S.tabBtns) do
         if k == id then
-            tw(b, 0.16, { BackgroundColor3 = ACCENT, TextColor3 = BG })
+            tw(b, 0.16, { BackgroundColor3 = ACCENT, TextColor3 = Color3.fromRGB(20, 16, 28) })
         else
-            tw(b, 0.16, { BackgroundColor3 = ROW, TextColor3 = SUB })
+            tw(b, 0.16, { BackgroundColor3 = ROW, TextColor3 = SUB, BackgroundTransparency = 0.35 })
         end
     end
 end
@@ -3186,34 +3139,32 @@ local function build()
     pcall(ensureGrade)
 
     local shell = Instance.new("Frame")
-    shell.Position = UDim2.fromOffset(20, 70)
-    shell.Size = UDim2.fromOffset(500, 360)
-    shell.BackgroundColor3 = BG
+    shell.Position = UDim2.fromOffset(24, 60)
+    shell.Size = UDim2.fromOffset(620, 480)
+    shell.BackgroundColor3 = Color3.fromRGB(16, 14, 20)
     shell.BackgroundTransparency = 0.05
     shell.BorderSizePixel = 0
     shell.Visible = false
     shell.ClipsDescendants = true
     shell.Parent = S.gui
     S.shell = shell
-    Instance.new("UICorner", shell).CornerRadius = UDim.new(0, 14)
+    Instance.new("UICorner", shell).CornerRadius = UDim.new(0, 18)
 
-    -- рамка в палитре фото: бордо -> почти чёрный -> фиолет
     local st = Instance.new("UIStroke", shell)
     st.Thickness = 1
-    st.Transparency = 0.15
+    st.Transparency = 0.35
     local stg = Instance.new("UIGradient")
     stg.Color = ColorSequence.new({
-        ColorSequenceKeypoint.new(0, Color3.fromRGB(126, 42, 74)),
-        ColorSequenceKeypoint.new(0.5, Color3.fromRGB(34, 26, 34)),
-        ColorSequenceKeypoint.new(1, Color3.fromRGB(102, 76, 138)),
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(146, 96, 200)),
+        ColorSequenceKeypoint.new(0.5, Color3.fromRGB(60, 48, 74)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(190, 120, 170)),
     })
     stg.Parent = st
 
-    -- фон: картинка вместо подложки, режется по скруглённым краям оболочки
     local bgWrap = Instance.new("Frame")
     bgWrap.Name = "SleepBG"
     bgWrap.Size = UDim2.fromScale(1, 1)
-    bgWrap.BackgroundColor3 = Color3.fromRGB(14, 12, 16)
+    bgWrap.BackgroundColor3 = Color3.fromRGB(18, 14, 22)
     bgWrap.BorderSizePixel = 0
     bgWrap.ZIndex = 0
     bgWrap.ClipsDescendants = true
@@ -3224,8 +3175,8 @@ local function build()
 
     local bgImg = Instance.new("ImageLabel")
     bgImg.Name = "SleepBGImage"
-    bgImg.Size = UDim2.fromScale(1.3, 1.3)
-    bgImg.Position = UDim2.fromScale(-0.15, -0.15)
+    bgImg.Size = UDim2.fromScale(1.25, 1.25)
+    bgImg.Position = UDim2.fromScale(-0.125, -0.125)
     bgImg.BackgroundTransparency = 1
     bgImg.BorderSizePixel = 0
     bgImg.ScaleType = Enum.ScaleType.Crop
@@ -3235,11 +3186,10 @@ local function build()
     S.bgImg = bgImg
     pcall(applyBgImage, S.bgImage)
 
-    -- вуаль под светлую картинку: текст остаётся читаемым
     local bgDim = Instance.new("Frame")
     bgDim.Size = UDim2.fromScale(1, 1)
-    bgDim.BackgroundColor3 = Color3.fromRGB(10, 8, 12)
-    bgDim.BackgroundTransparency = 0.42
+    bgDim.BackgroundColor3 = Color3.fromRGB(10, 8, 14)
+    bgDim.BackgroundTransparency = 0.58
     bgDim.BorderSizePixel = 0
     bgDim.ZIndex = 2
     bgDim.Parent = bgWrap
@@ -3247,9 +3197,9 @@ local function build()
     local bgGrad = Instance.new("UIGradient")
     bgGrad.Rotation = 90
     bgGrad.Transparency = NumberSequence.new({
-        NumberSequenceKeypoint.new(0, 0.2),
-        NumberSequenceKeypoint.new(0.45, 0.55),
-        NumberSequenceKeypoint.new(1, 0.32),
+        NumberSequenceKeypoint.new(0, 0.3),
+        NumberSequenceKeypoint.new(0.5, 0.6),
+        NumberSequenceKeypoint.new(1, 0.35),
     })
     bgGrad.Parent = bgDim
 
@@ -3260,33 +3210,29 @@ local function build()
             if S.bgOn and bgImg.Visible then
                 t = t + dt * (S.bgSpeed or 1)
                 bgImg.Position = UDim2.fromScale(
-                    -0.15 + math.sin(t * 0.22) * 0.03,
-                    -0.15 + math.cos(t * 0.17) * 0.03
-                )
-                bgImg.Size = UDim2.fromScale(
-                    1.3 + math.sin(t * 0.13) * 0.03,
-                    1.3 + math.cos(t * 0.11) * 0.03
+                    -0.125 + math.sin(t * 0.22) * 0.025,
+                    -0.125 + math.cos(t * 0.17) * 0.025
                 )
             end
         end
     end)
 
     local head = Instance.new("Frame")
-    head.Size = UDim2.new(1, 0, 0, 42)
+    head.Size = UDim2.new(1, 0, 0, 54)
     head.BackgroundTransparency = 1
     head.ZIndex = 3
     head.Parent = shell
 
     local dot = Instance.new("Frame")
-    dot.Size = UDim2.fromOffset(8, 8)
-    dot.Position = UDim2.fromOffset(16, 17)
-    dot.BackgroundColor3 = Color3.fromRGB(196, 90, 130)
+    dot.Size = UDim2.fromOffset(11, 11)
+    dot.Position = UDim2.fromOffset(20, 22)
+    dot.BackgroundColor3 = Color3.fromRGB(226, 122, 158)
     dot.BorderSizePixel = 0
     dot.Parent = head
     Instance.new("UICorner", dot).CornerRadius = UDim.new(1, 0)
     task.spawn(function()
         while dot.Parent do
-            twe(dot, 0.9, { BackgroundTransparency = 0.55 })
+            twe(dot, 0.9, { BackgroundTransparency = 0.5 })
             task.wait(0.95)
             twe(dot, 0.9, { BackgroundTransparency = 0 })
             task.wait(0.95)
@@ -3294,11 +3240,11 @@ local function build()
     end)
 
     local title = Instance.new("TextLabel")
-    title.Size = UDim2.new(1, -80, 1, 0)
-    title.Position = UDim2.fromOffset(30, 0)
+    title.Size = UDim2.new(1, -110, 1, 0)
+    title.Position = UDim2.fromOffset(40, 0)
     title.BackgroundTransparency = 1
     title.Font = Enum.Font.GothamBlack
-    title.TextSize = 13
+    title.TextSize = 16
     title.TextColor3 = TEXT
     title.TextXAlignment = Enum.TextXAlignment.Left
     title.TextYAlignment = Enum.TextYAlignment.Center
@@ -3306,51 +3252,52 @@ local function build()
     title.Parent = head
 
     local close = Instance.new("TextButton")
-    close.Size = UDim2.fromOffset(22, 22)
-    close.Position = UDim2.new(1, -30, 0, 10)
+    close.Size = UDim2.fromOffset(28, 28)
+    close.Position = UDim2.new(1, -40, 0, 14)
     close.BackgroundColor3 = ROW
+    close.BackgroundTransparency = 0.3
     close.BorderSizePixel = 0
     close.AutoButtonColor = false
     close.Font = Enum.Font.GothamBold
-    close.TextSize = 13
+    close.TextSize = 15
     close.TextColor3 = TEXT
     close.Text = "x"
     close.Parent = head
-    Instance.new("UICorner", close).CornerRadius = UDim.new(0, 6)
+    Instance.new("UICorner", close).CornerRadius = UDim.new(0, 8)
     close.MouseButton1Click:Connect(function() setOpen(false) end)
-    close.MouseEnter:Connect(function() tw(close, 0.14, { BackgroundColor3 = Color3.fromRGB(126, 42, 74) }) end)
-    close.MouseLeave:Connect(function() tw(close, 0.14, { BackgroundColor3 = ROW }) end)
+    close.MouseEnter:Connect(function() tw(close, 0.14, { BackgroundColor3 = Color3.fromRGB(126, 42, 74), BackgroundTransparency = 0.1 }) end)
+    close.MouseLeave:Connect(function() tw(close, 0.14, { BackgroundColor3 = ROW, BackgroundTransparency = 0.3 }) end)
 
     local bar = Instance.new("Frame")
-    bar.Size = UDim2.new(1, -8, 0, 24)
-    bar.Position = UDim2.fromOffset(4, 44)
+    bar.Size = UDim2.new(1, -12, 0, 30)
+    bar.Position = UDim2.fromOffset(6, 58)
     bar.BackgroundTransparency = 1
     bar.ZIndex = 3
     bar.Parent = shell
     local bl = Instance.new("UIListLayout", bar)
     bl.FillDirection = Enum.FillDirection.Horizontal
-    bl.Padding = UDim.new(0, 3)
+    bl.Padding = UDim.new(0, 5)
     bl.SortOrder = Enum.SortOrder.LayoutOrder
 
     for i, t in ipairs(TABS) do
         local b = Instance.new("TextButton")
-        b.Size = UDim2.fromOffset(56, 22)
+        b.Size = UDim2.fromOffset(72, 30)
         b.LayoutOrder = i
         b.BackgroundColor3 = ROW
-        b.BackgroundTransparency = 0.2
+        b.BackgroundTransparency = 0.35
         b.BorderSizePixel = 0
         b.AutoButtonColor = false
         b.Font = Enum.Font.GothamBold
-        b.TextSize = 9
-        b.TextColor3 = TEXT
+        b.TextSize = 11
+        b.TextColor3 = SUB
         b.Text = t.label
         b.Parent = bar
-        Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
+        Instance.new("UICorner", b).CornerRadius = UDim.new(0, 8)
         local bsc = Instance.new("UIScale", b)
         S.tabBtns[t.id] = b
         b.MouseButton1Click:Connect(function() setTab(t.id) end)
         b.MouseEnter:Connect(function()
-            twe(bsc, 0.16, { Scale = 1.07 })
+            twe(bsc, 0.16, { Scale = 1.06 })
             if S.activeTab ~= t.id then tw(b, 0.14, { TextColor3 = TEXT }) end
         end)
         b.MouseLeave:Connect(function()
@@ -3359,13 +3306,13 @@ local function build()
         end)
 
         local p = Instance.new("ScrollingFrame")
-        p.Size = UDim2.new(1, -8, 1, -92)
-        p.Position = UDim2.fromOffset(4, 72)
+        p.Size = UDim2.new(1, -12, 1, -116)
+        p.Position = UDim2.fromOffset(6, 94)
         p.BackgroundTransparency = 1
         p.BorderSizePixel = 0
-        p.ScrollBarThickness = 2
+        p.ScrollBarThickness = 3
         p.ScrollBarImageColor3 = ACCENT
-        p.ScrollBarImageTransparency = 0.35
+        p.ScrollBarImageTransparency = 0.3
         p.ScrollingDirection = Enum.ScrollingDirection.Y
         p.CanvasSize = UDim2.new()
         p.AutomaticCanvasSize = Enum.AutomaticSize.Y
@@ -3373,35 +3320,35 @@ local function build()
         p.ZIndex = 3
         p.Parent = shell
         local lay = Instance.new("UIListLayout", p)
-        lay.Padding = UDim.new(0, 5)
+        lay.Padding = UDim.new(0, 7)
         S.pages[t.id] = p
     end
 
     local foot = Instance.new("Frame")
-    foot.Size = UDim2.new(1, -8, 0, 14)
-    foot.Position = UDim2.new(0, 4, 1, -18)
+    foot.Size = UDim2.new(1, -12, 0, 18)
+    foot.Position = UDim2.new(0, 6, 1, -24)
     foot.BackgroundTransparency = 1
     foot.ZIndex = 3
     foot.Parent = shell
 
     S.statusLabel = Instance.new("TextLabel")
-    S.statusLabel.Size = UDim2.new(1, -108, 1, 0)
-    S.statusLabel.Position = UDim2.fromOffset(6, 0)
+    S.statusLabel.Size = UDim2.new(1, -140, 1, 0)
+    S.statusLabel.Position = UDim2.fromOffset(8, 0)
     S.statusLabel.BackgroundTransparency = 1
     S.statusLabel.Font = Enum.Font.GothamBold
-    S.statusLabel.TextSize = 9
-    S.statusLabel.TextColor3 = Color3.fromRGB(226, 160, 190)
+    S.statusLabel.TextSize = 10
+    S.statusLabel.TextColor3 = Color3.fromRGB(236, 176, 200)
     S.statusLabel.TextXAlignment = Enum.TextXAlignment.Left
     S.statusLabel.TextTransparency = 1
     S.statusLabel.Text = ""
     S.statusLabel.Parent = foot
 
     local hint = Instance.new("TextLabel")
-    hint.Size = UDim2.fromOffset(96, 14)
-    hint.Position = UDim2.new(1, -102, 0, 0)
+    hint.Size = UDim2.fromOffset(130, 18)
+    hint.Position = UDim2.new(1, -138, 0, 0)
     hint.BackgroundTransparency = 1
     hint.Font = Enum.Font.GothamBold
-    hint.TextSize = 9
+    hint.TextSize = 10
     hint.TextColor3 = SUB
     hint.TextXAlignment = Enum.TextXAlignment.Right
     hint.Text = "Z меню · X камера"
@@ -3430,7 +3377,7 @@ local function build()
         CONFIG.force = v
         enforce()
         status(v and "фиксация: жёсткая" or "фиксация: мягкая")
-    end, 26)
+    end, 40)
 
     S.panel = S.pages.head
     section("АКСЕССУАРЫ")
@@ -3446,6 +3393,17 @@ local function build()
         setAcc(0)
         status("аксессуар снят")
     end)
+
+    S.accInfo = Instance.new("TextLabel")
+    S.accInfo.Size = UDim2.new(1, -8, 0, 18)
+    S.accInfo.BackgroundTransparency = 1
+    S.accInfo.Font = Enum.Font.GothamBold
+    S.accInfo.TextSize = 10
+    S.accInfo.TextColor3 = SUB
+    S.accInfo.TextXAlignment = Enum.TextXAlignment.Left
+    S.accInfo.Text = "шляпа: не надета"
+    S.accInfo.Parent = S.pages.head
+
     S.visOffset = slider("Смещение", -0.6, 1.2, S.accOffsetY, function(v)
         S.accOffsetY = v
         if S.accCurrent ~= 0 then reAcc() end
@@ -3560,7 +3518,7 @@ local function build()
     local sl = skyPage:FindFirstChildOfClass("UIListLayout")
     if sl then sl:Destroy() end
     local grid = Instance.new("UIGridLayout", skyPage)
-    grid.CellSize = UDim2.new(0.333, -4, 0, 26)
+    grid.CellSize = UDim2.new(0.333, -4, 0, 32)
     grid.CellPadding = UDim2.fromOffset(4, 4)
     S.panel = skyPage
     button("Выкл", function() applySky("off") status("небо: выкл") end)
@@ -3587,15 +3545,15 @@ local function build()
     S.rowShadow = row("Тени off", S.shadowsOff, function(v)
         S.shadowsOff = v
         setShadows(S.boost and v)
-    end, 26)
+    end, 38)
     S.rowFx = row("Эффекты off", S.fxOff, function(v)
         S.fxOff = v
         setPostFx(S.boost and v)
-    end, 26)
+    end, 38)
     S.rowParts = row("Частицы off", S.partsOff, function(v)
         S.partsOff = v
         setParticles(S.boost and v)
-    end, 26)
+    end, 38)
 
     S.panel = S.pages.misc
     section("HUD")
@@ -3620,7 +3578,7 @@ local function build()
         S.godHealth = v
         if v then healNow() end
         status(v and "здоровье зафиксировано" or "здоровье свободно")
-    end, 26)
+    end, 38)
     section("СОХРАНЕНИЕ")
     button("Сохранить настройки", function()
         if saveNow() then
@@ -3684,6 +3642,29 @@ if not okBuild then
 end
 
 task.spawn(hudLoop)
+
+-- индикатор состояния шляпы
+task.spawn(function()
+    while true do
+        task.wait(0.5)
+        if not S.accInfo then continue end
+        if not hasAcc() then
+            S.accInfo.Text = "шляпа: не надета"
+            S.accInfo.TextColor3 = SUB
+            continue
+        end
+        local h = S.accHandle
+        local head = S.accHead
+        if not h or not h.Parent or not head or not head.Parent then
+            S.accInfo.Text = "шляпа: потеряна, перевешиваю"
+            S.accInfo.TextColor3 = WARN
+            continue
+        end
+        local d = (h.Position - head.Position).Magnitude
+        S.accInfo.Text = string.format("шляпа: %.2f от головы · %s", d, h.Anchored and "жёстко" or "свободно")
+        S.accInfo.TextColor3 = d < 2 and OKC or WARN
+    end
+end)
 
 -- ============================== применение сохранения ==============================
 
