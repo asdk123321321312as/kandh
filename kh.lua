@@ -1,4 +1,4 @@
--- Sleepscript
+-- Sleepscript хуй
 
 print("[Sleep] старт")
 
@@ -119,8 +119,9 @@ local S = {
     skyAmbient = Color3.fromRGB(0, 0, 0), skyOutdoor = Color3.fromRGB(0, 0, 0), skyBrightness = 1,
     skySaved = nil, ourSky = nil,
 
-    boost = false, shadowsOff = false, fxOff = false, partsOff = false, cap = 240,
-    orig = {}, killedFx = {}, killedParts = {},
+    boost = false, shadowsOff = false, fxOff = false, partsOff = false, cap = 240, capOn = false,
+    orig = {}, killedFx = {}, killedParts = {}, killedShadow = {},
+    matSaved = setmetatable({}, { __mode = "k" }),
 
     gradeFx = nil, bright = 0, contrast = 0, gamma = 1,
 
@@ -196,7 +197,6 @@ local AURA_COLORS = {
 
 local TABS = {
     { id = "look", label = "Внешка" },
-    { id = "aura", label = "Аура" },
     { id = "head", label = "Голова" },
     { id = "move", label = "Движение" },
     { id = "cam",  label = "Камера" },
@@ -1925,6 +1925,11 @@ local function capture()
         S.orig.refl = t.WaterReflectance
         S.orig.deco = t.Decoration
     end
+    local at = Lighting:FindFirstChildOfClass("Atmosphere")
+    if at then
+        S.orig.atmDensity = at.Density
+        S.orig.atmHaze = at.Haze
+    end
 end
 
 local function killEmitter(d)
@@ -1957,11 +1962,21 @@ local function setShadows(off)
         Lighting.GlobalShadows = false
         Lighting.EnvironmentDiffuseScale = 0
         Lighting.EnvironmentSpecularScale = 0
+        local at = Lighting:FindFirstChildOfClass("Atmosphere")
+        if at then
+            at.Density = 0
+            at.Haze = 0
+        end
     else
         if not S.orig.done then return end
         Lighting.GlobalShadows = S.orig.shadows ~= false
         Lighting.EnvironmentDiffuseScale = S.orig.diffuse or 1
         Lighting.EnvironmentSpecularScale = S.orig.spec or 1
+        local at = Lighting:FindFirstChildOfClass("Atmosphere")
+        if at then
+            at.Density = S.orig.atmDensity or 0.3
+            at.Haze = S.orig.atmHaze or 0
+        end
     end
 end
 
@@ -1988,7 +2003,7 @@ local function setParticles(off)
                 d.Enabled = false
                 table.insert(S.killedParts, d)
                 n = n + 1
-                if n > 6000 then break end
+                if n > 12000 then break end
             end
         end
         pcall(function()
@@ -2016,13 +2031,94 @@ local function setParticles(off)
     end
 end
 
+local KEEP_MAT = {
+    [Enum.Material.Neon] = true,
+    [Enum.Material.Glass] = true,
+    [Enum.Material.ForceField] = true,
+    [Enum.Material.SmoothPlastic] = true,
+}
+
+local function flatPart(d)
+    if not d:IsA("BasePart") then return end
+    if d.CastShadow then
+        d.CastShadow = false
+        table.insert(S.killedShadow, d)
+    end
+    if not KEEP_MAT[d.Material] and S.matSaved[d] == nil then
+        S.matSaved[d] = d.Material
+        pcall(function() d.Material = Enum.Material.SmoothPlastic end)
+    end
+end
+
+local function sweepParts()
+    local t0 = os.clock()
+    local n = 0
+    for _, d in ipairs(WS:GetDescendants()) do
+        if not S.boost then return end
+        if d:IsA("BasePart") then
+            flatPart(d)
+        elseif isEmitter(d) and d.Enabled and not isOurFx(d) then
+            d.Enabled = false
+            table.insert(S.killedParts, d)
+        end
+        n = n + 1
+        if n % 500 == 0 and os.clock() - t0 > 0.012 then
+            task.wait()
+            t0 = os.clock()
+        end
+    end
+end
+
+local function setCast(off)
+    if off then
+        capture()
+        task.spawn(sweepParts)
+    else
+        for i = 1, #S.killedShadow do
+            local d = S.killedShadow[i]
+            if d.Parent then pcall(function() d.CastShadow = true end) end
+        end
+        table.clear(S.killedShadow)
+        for d, m in pairs(S.matSaved) do
+            if d.Parent then pcall(function() d.Material = m end) end
+        end
+        table.clear(S.matSaved)
+    end
+end
+
+-- рабочий кап: setfpscap, если есть; иначе точный лимитер на рендер-шаге
+local lastFrameT = os.clock()
+
+local function capStep()
+    if not S.capOn then return end
+    local target = 1 / math.max(S.cap or 240, 1)
+    local now = os.clock()
+    local remain = target - (now - lastFrameT)
+    if remain > 0.0008 then
+        local stop = now + remain
+        while os.clock() < stop do end
+    end
+    lastFrameT = os.clock()
+end
+
+pcall(function()
+    RunS:BindToRenderStep("SleepCap", Enum.RenderPriority.Last.Value, capStep)
+end)
+
 local function setCap(v)
-    if setfpscap then pcall(setfpscap, S.boost and v or 9999) end
+    S.cap = v
+    if setfpscap then
+        pcall(setfpscap, S.capOn and v or 9999)
+    else
+        lastFrameT = os.clock()
+    end
 end
 
 local function syncFps()
+    S.capOn = S.boost
     setQuality(S.boost)
     setShadows(S.boost and S.shadowsOff)
+    setCast(S.boost)
     setPostFx(S.boost and S.fxOff)
     setParticles(S.boost and S.partsOff)
     setCap(S.cap)
@@ -2059,6 +2155,10 @@ end
 
 track(WS.DescendantAdded:Connect(function(d)
     if not S.boost then return end
+    if d:IsA("BasePart") then
+        pcall(flatPart, d)
+        return
+    end
     if S.partsOff and isEmitter(d) and not isOurFx(d) then pcall(killEmitter, d) end
 end))
 
@@ -2069,7 +2169,7 @@ end))
 
 task.spawn(function()
     while true do
-        task.wait(2)
+        task.wait(1.5)
         if S.boost then
             for i = 1, #S.killedParts do
                 local d = S.killedParts[i]
@@ -2078,6 +2178,10 @@ task.spawn(function()
             for i = 1, #S.killedFx do
                 local d = S.killedFx[i]
                 if d.Parent and d.Enabled then pcall(function() d.Enabled = false end) end
+            end
+            for i = 1, #S.killedShadow do
+                local d = S.killedShadow[i]
+                if d.Parent and d.CastShadow then pcall(function() d.CastShadow = false end) end
             end
         end
         if not S.gradeFx or not S.gradeFx.Parent then pcall(ensureGrade) end
@@ -2189,6 +2293,7 @@ local function watchChar(char)
             if d:IsA("BasePart") then
                 hookPart(d)
                 if CONFIG.noclip then pcall(noclipOne, d, true) end
+                if S.boost then pcall(flatPart, d) end
             end
             task.defer(enforce)
         end
@@ -2879,26 +2984,16 @@ local function build()
     end)
 
     local title = Instance.new("TextLabel")
-    title.Size = UDim2.new(1, -80, 0, 14)
-    title.Position = UDim2.fromOffset(30, 10)
+    title.Size = UDim2.new(1, -80, 1, 0)
+    title.Position = UDim2.fromOffset(30, 0)
     title.BackgroundTransparency = 1
     title.Font = Enum.Font.GothamBlack
     title.TextSize = 13
     title.TextColor3 = TEXT
     title.TextXAlignment = Enum.TextXAlignment.Left
+    title.TextYAlignment = Enum.TextYAlignment.Center
     title.Text = "SLEEPSCRIPT"
     title.Parent = head
-
-    local sub = Instance.new("TextLabel")
-    sub.Size = UDim2.new(1, -80, 0, 12)
-    sub.Position = UDim2.fromOffset(31, 24)
-    sub.BackgroundTransparency = 1
-    sub.Font = Enum.Font.GothamMedium
-    sub.TextSize = 9
-    sub.TextColor3 = SUB
-    sub.TextXAlignment = Enum.TextXAlignment.Left
-    sub.Text = "cosmetics / qol"
-    sub.Parent = head
 
     local close = Instance.new("TextButton")
     close.Size = UDim2.fromOffset(22, 22)
@@ -3022,50 +3117,6 @@ local function build()
         enforce()
         status(v and "фиксация: жёсткая" or "фиксация: мягкая")
     end, 26)
-
-    S.panel = S.pages.aura
-    section("ЦВЕТ")
-    local cg = gridBox(6, 4)
-    for _, c in ipairs(AURA_COLORS) do
-        chip(cg, c.name, function()
-            if c.mode == "rainbow" then
-                S.auraMode = "rainbow"
-            else
-                S.auraMode = "solid"
-                S.auraTint = c.color
-            end
-            if S.auraOn then refreshAura() end
-            status("цвет: " .. c.name)
-        end, c.color)
-    end
-    section("СТИЛЬ")
-    local sg = gridBox(4, 3)
-    for _, s in ipairs({ "ring", "mist", "vortex", "spiral", "burst", "halo", "orbit", "pulse", "storm", "snow", "flame", "stars" }) do
-        chip(sg, s, function()
-            S.auraStyle = s
-            if S.auraOn then refreshAura() end
-            status("стиль: " .. s)
-        end)
-    end
-    section("ПАРАМЕТРЫ")
-    S.setAura = row("Аура вкл", S.auraOn, function(v)
-        S.auraOn = v
-        if v then
-            local c = myChar()
-            if c then pcall(applyAura, c, true) end
-            status("аура включена")
-        else
-            clearAura()
-            status("аура выключена")
-        end
-    end)
-    slider("Размер", 0.3, 2.5, S.auraSize, function(v)
-        S.auraSize = v
-        if S.auraOn then refreshAura() end
-    end, 0.1, function(v) return string.format("%.1f", v) end)
-    slider("Скорость цвета", 0.1, 3, S.auraSpeed, function(v)
-        S.auraSpeed = v
-    end, 0.1, function(v) return string.format("%.1f", v) end)
 
     S.panel = S.pages.head
     section("АКСЕССУАРЫ")
@@ -3228,25 +3279,12 @@ local function build()
         S.partsOff = v
         setParticles(S.boost and v)
     end, 26)
-    slider("Лимит FPS", 30, 360, S.cap, function(v)
-        S.cap = v
-        setCap(v)
-    end, 5)
 
     S.panel = S.pages.misc
     section("HUD")
     S.setHudRow = row("Счётчик FPS и пинга", S.hudOn, function(v)
         setHud(v)
         status(v and "HUD включён" or "HUD выключен")
-    end)
-    button("Сбросить позицию HUD", function()
-        S.hudPos = nil
-        if S.hudFrame then
-            local cam = WS.CurrentCamera
-            local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
-            twe(S.hudFrame, 0.2, { Position = UDim2.fromOffset(vp.X - 152, 70) })
-        end
-        status("позиция HUD сброшена")
     end)
     section("КОЛЛИЗИИ")
     S.setNoClip = row("Ноклип", CONFIG.noclip, function(v)
@@ -3266,96 +3304,6 @@ local function build()
         if v then healNow() end
         status(v and "здоровье зафиксировано" or "здоровье свободно")
     end, 26)
-    button("Просканировать опасные части", function()
-        scanHazards()
-        status("скан выполнен")
-    end)
-    section("ПРОЧЕЕ")
-    button("Аксессуар заново", function()
-        if S.accCurrent == 0 then S.accCurrent = ACCS[1].id end
-        reAcc()
-        status("аксессуар переустановлен")
-    end)
-    button("Переприменить", function()
-        CONFIG.headless, CONFIG.korbloxRight, CONFIG.force = true, true, true
-        if S.setHeadless then S.setHeadless(true) end
-        if S.setKorR then S.setKorR(true) end
-        if S.setForce then S.setForce(true) end
-        if S.accCurrent ~= 0 then reAcc() end
-
-        refreshScan()
-        syncFps()
-        if S.protectParts then pcall(scanHazards) end
-        if S.auraOn then refreshAura() end
-        if S.skyMode ~= "off" then pcall(applySky, S.skyMode) end
-
-        for _ = 1, 6 do
-            task.wait(0.15)
-            enforce()
-        end
-        status("всё переприменено", OKC)
-        print("[Sleep] переприменено")
-    end, true)
-    button("Диагностика", function()
-        local list = targets()
-        print("[Sleep] целей найдено:", #list)
-        local char = list[1]
-        local hum = char and char:FindFirstChildOfClass("Humanoid")
-        print("[Sleep] риг:", hum and hum.RigType.Name or "нет")
-        print("[Sleep] weld-режим:", tostring(S.weldMode))
-        print("[Sleep] коробокс правая:", tostring(char and korbloxOk(char)))
-        print("[Sleep] аура:", tostring(S.auraOn), "стиль:", S.auraStyle, "цель:", S.auraChar and "есть" or "нет")
-        print("[Sleep] аксессуар:", S.accCurrent, "| состояние:", S.accState, "| статус:", S.accLast, "| прозрачность:", S.accAlpha)
-        local hd = char and headPartOf(char)
-        print("[Sleep] голова:", hd and (hd.Name .. " / " .. hd.ClassName) or "нет", "| приварен:", tostring(S.accHandle ~= nil and S.accHandle:FindFirstChild("SleepAccWeld") ~= nil))
-        print("[Sleep] защита:", tostring(S.protectParts), "здоровье:", tostring(S.godHealth))
-        print("[Sleep] ноклип:", tostring(CONFIG.noclip), "частей:", #S.noclipSaved)
-        print("[Sleep] спидхак:", tostring(S.speedOn), "режим:", S.speedMode, "значение:", tostring(S.speedVal), "| walkspeed:", tostring(hum and hum.WalkSpeed))
-        print("[Sleep] дэш:", tostring(S.dashOn), "клавиша:", S.dashKey.Name, "дистанция:", tostring(S.dashDist), "кд:", tostring(S.dashCool), "| активен:", tostring(S.dashActive))
-        print("[Sleep] частей в папке:", S.partsFolder and #S.partsFolder:GetChildren() or 0)
-        print("[Sleep] fps:", tostring(S.boost), "частиц убито:", #S.killedParts)
-        print("[Sleep] третье лицо:", tostring(S.thirdPerson), "зум:", tostring(LP.CameraMinZoomDistance), "-", tostring(LP.CameraMaxZoomDistance))
-        print("[Sleep] FOV:", tostring(S.fovTarget), "небо:", S.skyMode, "HUD:", tostring(S.hudOn))
-        status("диагностика в консоли")
-    end)
-    button("Убрать всё", function()
-        CONFIG.headless, CONFIG.korbloxRight, CONFIG.force = false, false, false
-        CONFIG.infJump = false
-        CONFIG.noclip = false
-        S.auraOn = false
-        S.protectParts = false
-        S.godHealth = false
-        S.accCurrent = 0
-        S.accTemplate = nil
-        S.accState = "idle"
-        S.boost, S.shadowsOff, S.fxOff, S.partsOff = false, false, false, false
-        if S.setHeadless then S.setHeadless(false) end
-        if S.setKorR then S.setKorR(false) end
-        if S.setForce then S.setForce(false) end
-        if S.setBoost then S.setBoost(false) end
-        if S.setInf then S.setInf(false) end
-        if S.setAura then S.setAura(false) end
-        if S.setSpeed then S.setSpeed(false) end
-        if S.setDash then S.setDash(false) end
-        if S.setNoClip then S.setNoClip(false) end
-        if S.setHudRow then S.setHudRow(false) end
-        if S.setThird then S.setThird(false) end
-        pcall(restoreNoclip)
-        pcall(clearHazards)
-        syncFps()
-        resetGrade()
-        local list = targets()
-        for i = 1, #list do
-            pcall(applyHeadless, list[i], false)
-            pcall(clearKorblox, list[i])
-        end
-        pcall(clearAura)
-        pcall(clearAcc)
-        pcall(applySky, "off")
-        S.fovTarget = 70
-        pcall(applyFov)
-        status("всё выключено", OKC)
-    end)
 
     setTab("look")
     buildHud()
@@ -3382,6 +3330,7 @@ local function build()
         pcall(function() RunS:UnbindFromRenderStep("SleepEnforce") end)
         pcall(function() RunS:UnbindFromRenderStep("SleepSpeed") end)
         pcall(function() RunS:UnbindFromRenderStep("SleepDash") end)
+        pcall(function() RunS:UnbindFromRenderStep("SleepCap") end)
         pcall(function() CAS:UnbindAction("SleepMenu") end)
         pcall(function() CAS:UnbindAction("SleepHud") end)
         pcall(function() CAS:UnbindAction("SleepThird") end)
