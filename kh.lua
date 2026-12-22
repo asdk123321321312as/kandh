@@ -1,4 +1,4 @@
--- Sleepscript
+-- Sleepscript хуй
 
 print("[Sleep] старт")
 
@@ -769,7 +769,6 @@ function mountAcc()
         if not hasAcc() then return end
         local w = accJoint()
         if w and (w.Part0 == head or w.Part1 == head) then
-            -- нативное крепление встало: запоминаем фактическое положение
             S.accOffsetCF = head.CFrame:Inverse() * handle.CFrame
         else
             handle.CFrame = head.CFrame * S.accOffsetCF
@@ -779,6 +778,29 @@ function mountAcc()
         S.accLast = "надет"
     end)
 end
+
+-- жёстко держим шляпу на голове каждый кадр: поворот и позиция наследуются
+track(RunS.RenderStepped:Connect(function()
+    if S.accCurrent == 0 then return end
+    if not hasAcc() then return end
+    local h = S.accHandle
+    if not h or not h.Parent then return end
+    local head = headPartOf(LP.Character or myChar())
+    if not head then return end
+    local off = S.accOffsetCF
+    if not off then return end
+    if head ~= S.accHead then
+        S.accHead = head
+        off = CFrame.new(0, head.Size.Y * 0.5 + S.accOffsetY, 0)
+        S.accOffsetCF = off
+    end
+    local want = head.CFrame * off
+    h.CFrame = want
+    local w = accJoint()
+    if not w or (w.Part0 ~= head and w.Part1 ~= head) then
+        weldAccTo(head, h, off)
+    end
+end))
 
 -- сторож: игра может снести ноду или велд, персонаж может пересоздаться
 task.spawn(function()
@@ -2551,7 +2573,7 @@ local function status(text, color)
     S.statusToken = S.statusToken + 1
     local token = S.statusToken
     S.statusLabel.Text = text
-    S.statusLabel.TextColor3 = color or ACCENT
+    S.statusLabel.TextColor3 = color or Color3.fromRGB(226, 160, 190)
     S.statusLabel.Position = UDim2.fromOffset(6, 2)
     tw(S.statusLabel, 0.12, { TextTransparency = 0 })
     twe(S.statusLabel, 0.22, { Position = UDim2.fromOffset(6, 0) })
@@ -2904,31 +2926,24 @@ local function applyBgImage(txt)
         return
     end
     img.Visible = true
+    img.ImageTransparency = 0
+
     local id = txt:match("(%d+)%s*$")
-
-    local function chain(list, rounds)
-        task.spawn(function()
-            for r = 1, rounds do
-                for i = 1, #list do
-                    if not img.Parent then return end
-                    img.Image = list[i]
-                    for _ = 1, 6 do
-                        task.wait(0.2)
-                        if img.IsLoaded then return end
-                    end
-                end
-            end
-        end)
-    end
-
-    img.Image = txt
     if not id then
-        chain({ txt }, 3)
+        img.Image = txt
         return
     end
 
-    -- ID может быть декой: достаём настоящий Texture
+    local forms = {
+        "rbxthumb://type=Asset&id=" .. id .. "&w=768&h=768",
+        "rbxassetid://" .. id,
+        "http://www.roblox.com/asset/?id=" .. id,
+    }
+    img.Image = forms[1]
+    pcall(function() game:GetService("ContentProvider"):PreloadAsync({ img }) end)
+
     task.spawn(function()
+        -- пробуем достать настоящий Texture деки
         local real
         local ok, objs = pcall(function() return game:GetObjects("rbxassetid://" .. id) end)
         if ok and objs then
@@ -2947,8 +2962,17 @@ local function applyBgImage(txt)
         end
         if real and real ~= "" then
             img.Image = real
-        else
-            chain({ txt, "http://www.roblox.com/asset/?id=" .. id, "rbxthumb://type=Asset&id=" .. id .. "&w=768&h=768" }, 5)
+            pcall(function() game:GetService("ContentProvider"):PreloadAsync({ img }) end)
+            return
+        end
+        for _ = 1, 6 do
+            for i = 2, #forms do
+                if not img.Parent then return end
+                if img.IsLoaded then return end
+                img.Image = forms[i]
+                task.wait(1.5)
+            end
+            if img.IsLoaded then return end
         end
     end)
 end
