@@ -1,6 +1,9 @@
--- Sleepscript хуй
+-- Sleepscript
 
 print("[Sleep] старт")
+
+-- сюда можно вписать id картинки фона, например "rbxassetid://123456789"
+local BG_IMAGE = ""
 
 local function showFatal(msg)
     pcall(function() warn("[Sleep] " .. tostring(msg)) end)
@@ -129,11 +132,18 @@ local S = {
 
     hudOn = false, hudFrame = nil, hudFps = nil, hudPing = nil, hudPos = nil,
 
+    bgOn = true, bgSpeed = 1, bgImage = BG_IMAGE, bgWrap = nil, bgImg = nil,
+
     gui = nil, panel = nil, shell = nil, open = false, pages = {}, tabBtns = {}, activeTab = nil,
     statusLabel = nil, statusToken = 0,
 
     setHeadless = nil, setKorR = nil, setForce = nil, setBoost = nil, setInf = nil,
     setAura = nil, setNoClip = nil, setHudRow = nil, setThird = nil, setSpeed = nil, setDash = nil,
+
+    visOffset = nil, visAlpha = nil, visSpeed = nil, visDashDist = nil, visDashCool = nil,
+    visJump = nil, visFov = nil, visBgSpeed = nil,
+
+    cfg = nil,
 
     scanCache = {}, scanAt = 0, tmpList = {}, tmpSeen = {},
 
@@ -216,6 +226,92 @@ local function stealthGui(g)
     if prot then pcall(prot, g) end
     if h then if pcall(function() g.Parent = h end) then return true end end
     return pcall(function() g.Parent = game:GetService("CoreGui") end)
+end
+
+-- ============================== сохранение настроек ==============================
+
+local CFG_DIR = "Sleepscript"
+local CFG_FILE = CFG_DIR .. "/config.json"
+
+local function canFs()
+    return type(writefile) == "function" and type(readfile) == "function"
+end
+
+local function saveNow()
+    if not canFs() then return end
+    local c = {
+        headless = CONFIG.headless,
+        korblox = CONFIG.korbloxRight,
+        force = CONFIG.force,
+        infJump = CONFIG.infJump,
+        jumpLimit = CONFIG.jumpLimit,
+        noclip = CONFIG.noclip,
+        acc = S.accCurrent,
+        accOffset = S.accOffsetY,
+        accAlpha = S.accAlpha,
+        speedOn = S.speedOn,
+        speedVal = S.speedVal,
+        speedMode = S.speedMode,
+        dashOn = S.dashOn,
+        dashKey = S.dashKey.Name,
+        dashDist = S.dashDist,
+        dashCool = S.dashCool,
+        sky = S.skyMode,
+        boost = S.boost,
+        shadowsOff = S.shadowsOff,
+        fxOff = S.fxOff,
+        partsOff = S.partsOff,
+        cap = S.cap,
+        fov = S.fovTarget,
+        third = S.thirdPerson,
+        hudOn = S.hudOn,
+        hudX = S.hudPos and S.hudPos.X or nil,
+        hudY = S.hudPos and S.hudPos.Y or nil,
+        bgOn = S.bgOn,
+        bgSpeed = S.bgSpeed,
+        bgImage = S.bgImage,
+        protect = S.protectParts,
+        godHealth = S.godHealth,
+    }
+    local ok, data = pcall(function() return game:GetService("HttpService"):JSONEncode(c) end)
+    if not ok or not data then return end
+    pcall(function()
+        if isfolder and makefolder and not isfolder(CFG_DIR) then makefolder(CFG_DIR) end
+        writefile(CFG_FILE, data)
+    end)
+end
+
+local saveQueued = false
+local function queueSave()
+    if saveQueued then return end
+    saveQueued = true
+    task.delay(0.5, function()
+        saveQueued = false
+        pcall(saveNow)
+    end)
+end
+
+local function withSave(fn)
+    return function(...)
+        pcall(queueSave)
+        return fn(...)
+    end
+end
+
+local function loadCfg()
+    if not canFs() then return end
+    local ok, raw = pcall(readfile, CFG_FILE)
+    if not ok or type(raw) ~= "string" or raw == "" then return end
+    local ok2, t = pcall(function() return game:GetService("HttpService"):JSONDecode(raw) end)
+    if ok2 and type(t) == "table" then S.cfg = t end
+end
+
+loadCfg()
+
+if S.cfg then
+    if type(S.cfg.bgImage) == "string" then S.bgImage = S.cfg.bgImage end
+    if type(S.cfg.bgOn) == "boolean" then S.bgOn = S.cfg.bgOn end
+    if type(S.cfg.bgSpeed) == "number" then S.bgSpeed = S.cfg.bgSpeed end
 end
 
 -- ============================== поиск целей ==============================
@@ -2482,7 +2578,7 @@ local function row(text, default, cb, h)
     btn.MouseButton1Click:Connect(function()
         state = not state
         paint(state)
-        task.spawn(function() pcall(cb, state) end)
+        task.spawn(withSave(function() pcall(cb, state) end))
     end)
     btn.MouseButton1Down:Connect(function()
         ripple(r)
@@ -2501,7 +2597,7 @@ local function row(text, default, cb, h)
     return function(v)
         state = v
         paint(v)
-        task.spawn(function() pcall(cb, v) end)
+        task.spawn(withSave(function() pcall(cb, v) end))
     end
 end
 
@@ -2532,7 +2628,7 @@ local function button(text, cb, highlight)
     btn.MouseButton1Click:Connect(function()
         tw(l, 0.1, { TextColor3 = OKC })
         task.delay(0.25, function() tw(l, 0.2, { TextColor3 = highlight and ACCENT or TEXT }) end)
-        task.spawn(function() pcall(cb) end)
+        task.spawn(withSave(function() pcall(cb) end))
     end)
     btn.MouseButton1Down:Connect(function()
         ripple(r)
@@ -2578,7 +2674,7 @@ local function chip(parent, text, cb, color)
     b.MouseButton1Click:Connect(function()
         tw(b, 0.1, { BackgroundColor3 = ACCENT, TextColor3 = BG })
         task.delay(0.22, function() tw(b, 0.24, { BackgroundColor3 = ROW, TextColor3 = TEXT }) end)
-        task.spawn(function() pcall(cb) end)
+        task.spawn(withSave(function() pcall(cb) end))
     end)
     b.MouseButton1Down:Connect(function() twe(sc, 0.09, { Scale = 0.94 }) end)
     b.MouseButton1Up:Connect(function() twe(sc, 0.16, { Scale = 1.04 }) end)
@@ -2650,13 +2746,14 @@ local function slider(text, min, max, default, cb, step, fmt)
     Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
 
     local drag = false
+    local wrapped = withSave(function(val) pcall(cb, val) end)
     local function setX(x)
         local rel = math.clamp((x - bar.AbsolutePosition.X) / bar.AbsoluteSize.X, 0, 1)
         local raw = min + (max - min) * rel
         local val = step and (math.floor(raw / step + 0.5) * step) or math.floor(raw + 0.5)
         v.Text = fmt and fmt(val) or tostring(val)
         fill.Size = UDim2.fromScale(rel, 1)
-        pcall(cb, val)
+        wrapped(val)
     end
     track(bar.InputBegan:Connect(function(i)
         if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
@@ -2723,9 +2820,28 @@ local function textbox(text, default, cb)
     box.Focused:Connect(function() tw(bs, 0.14, { Color = ACCENT, Transparency = 0 }) end)
     box.FocusLost:Connect(function()
         tw(bs, 0.16, { Color = STROKE, Transparency = 0.35 })
-        task.spawn(function() pcall(cb, box.Text) end)
+        task.spawn(withSave(function() pcall(cb, box.Text) end))
     end)
     return box
+end
+
+local function setBg(on)
+    S.bgOn = on
+    if S.bgWrap then S.bgWrap.Visible = on end
+end
+
+local function applyBgImage(txt)
+    txt = (txt or ""):gsub("%s", "")
+    if txt:match("^%d+$") then txt = "rbxassetid://" .. txt end
+    S.bgImage = txt
+    if not S.bgImg then return end
+    if txt == "" then
+        S.bgImg.Visible = false
+        S.bgImg.Image = ""
+    else
+        S.bgImg.Image = txt
+        S.bgImg.Visible = true
+    end
 end
 
 local function setOpen(force)
@@ -2886,6 +3002,7 @@ local function buildHud()
         if hudDrag then
             hudDrag = false
             S.hudPos = Vector2.new(S.hudFrame.Position.X.Offset, S.hudFrame.Position.Y.Offset)
+            pcall(queueSave)
         end
     end))
 end
@@ -2942,6 +3059,7 @@ local function build()
     shell.BackgroundTransparency = 0.05
     shell.BorderSizePixel = 0
     shell.Visible = false
+    shell.ClipsDescendants = true
     shell.Parent = S.gui
     S.shell = shell
     Instance.new("UICorner", shell).CornerRadius = UDim.new(0, 14)
@@ -2962,9 +3080,74 @@ local function build()
     })
     stg.Parent = st
 
+    -- фоновая картинка
+    local bgWrap = Instance.new("Frame")
+    bgWrap.Name = "SleepBG"
+    bgWrap.Size = UDim2.fromScale(1, 1)
+    bgWrap.BackgroundColor3 = Color3.fromRGB(8, 8, 11)
+    bgWrap.BorderSizePixel = 0
+    bgWrap.ZIndex = 0
+    bgWrap.ClipsDescendants = true
+    bgWrap.Visible = S.bgOn
+    bgWrap.Parent = shell
+    S.bgWrap = bgWrap
+
+    local bgImg = Instance.new("ImageLabel")
+    bgImg.Name = "SleepBGImage"
+    bgImg.Size = UDim2.fromScale(1.3, 1.3)
+    bgImg.Position = UDim2.fromScale(-0.15, -0.15)
+    bgImg.BackgroundTransparency = 1
+    bgImg.BorderSizePixel = 0
+    bgImg.ScaleType = Enum.ScaleType.Crop
+    bgImg.ImageTransparency = 0.35
+    bgImg.ZIndex = 1
+    bgImg.Visible = false
+    bgImg.Parent = bgWrap
+    S.bgImg = bgImg
+    if S.bgImage ~= "" then
+        bgImg.Image = S.bgImage
+        bgImg.Visible = true
+    end
+
+    local bgDim = Instance.new("Frame")
+    bgDim.Size = UDim2.fromScale(1, 1)
+    bgDim.BackgroundColor3 = Color3.fromRGB(5, 5, 8)
+    bgDim.BackgroundTransparency = 0.42
+    bgDim.BorderSizePixel = 0
+    bgDim.ZIndex = 2
+    bgDim.Parent = bgWrap
+
+    local bgGrad = Instance.new("UIGradient")
+    bgGrad.Rotation = 90
+    bgGrad.Transparency = NumberSequence.new({
+        NumberSequenceKeypoint.new(0, 0.55),
+        NumberSequenceKeypoint.new(0.45, 0.12),
+        NumberSequenceKeypoint.new(1, 0.7),
+    })
+    bgGrad.Parent = bgDim
+
+    task.spawn(function()
+        local t = 0
+        while bgWrap.Parent do
+            local dt = task.wait(0.03)
+            if S.bgOn and bgImg.Visible then
+                t = t + dt * (S.bgSpeed or 1)
+                bgImg.Position = UDim2.fromScale(
+                    -0.15 + math.sin(t * 0.22) * 0.03,
+                    -0.15 + math.cos(t * 0.17) * 0.03
+                )
+                bgImg.Size = UDim2.fromScale(
+                    1.3 + math.sin(t * 0.13) * 0.03,
+                    1.3 + math.cos(t * 0.11) * 0.03
+                )
+            end
+        end
+    end)
+
     local head = Instance.new("Frame")
     head.Size = UDim2.new(1, 0, 0, 42)
     head.BackgroundTransparency = 1
+    head.ZIndex = 3
     head.Parent = shell
 
     local dot = Instance.new("Frame")
@@ -3015,6 +3198,7 @@ local function build()
     bar.Size = UDim2.new(1, -8, 0, 24)
     bar.Position = UDim2.fromOffset(4, 44)
     bar.BackgroundTransparency = 1
+    bar.ZIndex = 3
     bar.Parent = shell
     local bl = Instance.new("UIListLayout", bar)
     bl.FillDirection = Enum.FillDirection.Horizontal
@@ -3058,6 +3242,7 @@ local function build()
         p.CanvasSize = UDim2.new()
         p.AutomaticCanvasSize = Enum.AutomaticSize.Y
         p.Visible = false
+        p.ZIndex = 3
         p.Parent = shell
         local lay = Instance.new("UIListLayout", p)
         lay.Padding = UDim.new(0, 5)
@@ -3068,6 +3253,7 @@ local function build()
     foot.Size = UDim2.new(1, -8, 0, 14)
     foot.Position = UDim2.new(0, 4, 1, -18)
     foot.BackgroundTransparency = 1
+    foot.ZIndex = 3
     foot.Parent = shell
 
     S.statusLabel = Instance.new("TextLabel")
@@ -3131,11 +3317,11 @@ local function build()
         setAcc(0)
         status("аксессуар снят")
     end)
-    slider("Смещение", -0.6, 1.2, S.accOffsetY, function(v)
+    S.visOffset = slider("Смещение", -0.6, 1.2, S.accOffsetY, function(v)
         S.accOffsetY = v
         if S.accCurrent ~= 0 then reAcc() end
     end, 0.05)
-    slider("Прозрачность", 0, 1, S.accAlpha, function(v)
+    S.visAlpha = slider("Прозрачность", 0, 1, S.accAlpha, function(v)
         S.accAlpha = v
         applyAccAlpha()
     end, 0.05, function(v) return tostring(math.floor(v * 100 + 0.5)) .. "%" end)
@@ -3146,7 +3332,7 @@ local function build()
         applySpeed(v)
         status(v and "скорость: " .. tostring(S.speedVal) or "скорость: обычная")
     end)
-    slider("Скорость", 16, 250, S.speedVal, function(v)
+    S.visSpeed = slider("Скорость", 16, 250, S.speedVal, function(v)
         S.speedVal = v
         if S.speedOn then
             local hum = speedHum()
@@ -3187,6 +3373,7 @@ local function build()
         end)
         modeChips[m.id] = b
     end
+    S.paintMode = paintMode
     paintMode()
 
     section("ДЭШ")
@@ -3196,10 +3383,10 @@ local function build()
         bindDash()
         status(v and "дэш включён" or "дэш выключен")
     end)
-    slider("Дистанция", 6, 40, S.dashDist, function(v)
+    S.visDashDist = slider("Дистанция", 6, 40, S.dashDist, function(v)
         S.dashDist = v
     end, 1)
-    slider("Перезарядка", 0.2, 1.5, S.dashCool, function(v)
+    S.visDashCool = slider("Перезарядка", 0.2, 1.5, S.dashCool, function(v)
         S.dashCool = v
     end, 0.1, function(v) return string.format("%.1f", v) .. "с" end)
     S.dashKeyBtn = button("Клавиша: " .. S.dashKey.Name, function()
@@ -3208,6 +3395,7 @@ local function build()
             S.dashKey = k
             S.dashKeyBtn.Text = "Клавиша: " .. k.Name
             bindDash()
+            pcall(queueSave)
             status("дэш на клавише: " .. k.Name)
         end)
     end)
@@ -3218,7 +3406,7 @@ local function build()
         S.airJumps = 0
         status(v and "прыжок: бесконечный" or "прыжок: обычный")
     end)
-    slider("Прыжков в воздухе", -1, 10, CONFIG.jumpLimit, function(v)
+    S.visJump = slider("Прыжков в воздухе", -1, 10, CONFIG.jumpLimit, function(v)
         CONFIG.jumpLimit = v
         S.airJumps = 0
     end, 1, function(v)
@@ -3229,7 +3417,7 @@ local function build()
 
     S.panel = S.pages.cam
     section("КАМЕРА")
-    slider("FOV", 40, 120, S.fovTarget, function(v)
+    S.visFov = slider("FOV", 40, 120, S.fovTarget, function(v)
         S.fovTarget = v
         applyFov()
     end, 1)
@@ -3267,20 +3455,32 @@ local function build()
         syncFps()
         status(v and "boost включён" or "boost выключен")
     end)
-    row("Тени off", S.shadowsOff, function(v)
+    S.rowShadow = row("Тени off", S.shadowsOff, function(v)
         S.shadowsOff = v
         setShadows(S.boost and v)
     end, 26)
-    row("Эффекты off", S.fxOff, function(v)
+    S.rowFx = row("Эффекты off", S.fxOff, function(v)
         S.fxOff = v
         setPostFx(S.boost and v)
     end, 26)
-    row("Частицы off", S.partsOff, function(v)
+    S.rowParts = row("Частицы off", S.partsOff, function(v)
         S.partsOff = v
         setParticles(S.boost and v)
     end, 26)
 
     S.panel = S.pages.misc
+    section("ФОН")
+    S.setBgRow = row("Картинка на фон", S.bgOn, function(v)
+        setBg(v)
+        status(v and "фон включён" or "фон выключен")
+    end)
+    S.visBgSpeed = slider("Скорость фона", 0, 3, S.bgSpeed, function(v)
+        S.bgSpeed = v
+    end, 0.1, function(v) return string.format("%.1f", v) end)
+    textbox("ID картинки (rbxassetid)", S.bgImage, function(txt)
+        applyBgImage(txt)
+        status("фон обновлён")
+    end)
     section("HUD")
     S.setHudRow = row("Счётчик FPS и пинга", S.hudOn, function(v)
         setHud(v)
@@ -3294,16 +3494,22 @@ local function build()
         status(v and "ноклип включён" or "ноклип выключен")
     end)
     section("ЗАЩИТА")
-    row("Иммунитет к урону и чекпоинтам", S.protectParts, function(v)
+    S.rowProtect = row("Иммунитет к урону и чекпоинтам", S.protectParts, function(v)
         S.protectParts = v
         if v then scanHazards() else clearHazards() end
         status(v and "иммунитет включён" or "иммунитет выключен")
     end)
-    row("Держать здоровье", S.godHealth, function(v)
+    S.rowHealth = row("Держать здоровье", S.godHealth, function(v)
         S.godHealth = v
         if v then healNow() end
         status(v and "здоровье зафиксировано" or "здоровье свободно")
     end, 26)
+    section("СОХРАНЕНИЕ")
+    button("Сбросить сохранение", function()
+        if delfile then pcall(delfile, CFG_FILE) end
+        S.cfg = nil
+        status("сохранение удалено")
+    end)
 
     setTab("look")
     buildHud()
@@ -3337,6 +3543,7 @@ local function build()
         pcall(function() CAS:UnbindAction("SleepDash") end)
         pcall(clearAura)
         pcall(restoreNoclip)
+        pcall(saveNow)
         if S.gradeFx then pcall(function() S.gradeFx:Destroy() end) end
         if S.partsFolder then
             for _, o in ipairs(S.partsFolder:GetChildren()) do pcall(function() o:Destroy() end) end
@@ -3353,6 +3560,69 @@ if not okBuild then
 end
 
 task.spawn(hudLoop)
+
+-- ============================== применение сохранения ==============================
+
+local function applyCfg()
+    local c = S.cfg
+    if not c then return end
+
+    if S.visOffset and type(c.accOffset) == "number" then S.accOffsetY = c.accOffset S.visOffset(c.accOffset) end
+    if S.visAlpha and type(c.accAlpha) == "number" then S.accAlpha = c.accAlpha S.visAlpha(c.accAlpha) end
+    if type(c.acc) == "number" and c.acc > 0 then pcall(setAcc, c.acc) end
+
+    if S.visSpeed and type(c.speedVal) == "number" then S.speedVal = c.speedVal S.visSpeed(c.speedVal) end
+    if type(c.speedMode) == "string" then
+        S.speedMode = c.speedMode
+        if S.paintMode then pcall(S.paintMode) end
+    end
+
+    if type(c.dashKey) == "string" then
+        local k = Enum.KeyCode[c.dashKey]
+        if k then S.dashKey = k end
+    end
+    if S.visDashDist and type(c.dashDist) == "number" then S.dashDist = c.dashDist S.visDashDist(c.dashDist) end
+    if S.visDashCool and type(c.dashCool) == "number" then S.dashCool = c.dashCool S.visDashCool(c.dashCool) end
+    if S.dashKeyBtn then S.dashKeyBtn.Text = "Клавиша: " .. S.dashKey.Name end
+
+    if S.visJump and type(c.jumpLimit) == "number" then CONFIG.jumpLimit = c.jumpLimit S.visJump(c.jumpLimit) end
+    if S.visFov and type(c.fov) == "number" then S.fovTarget = c.fov S.visFov(c.fov) pcall(applyFov) end
+    if S.visBgSpeed and type(c.bgSpeed) == "number" then S.bgSpeed = c.bgSpeed S.visBgSpeed(c.bgSpeed) end
+    if type(c.bgImage) == "string" then pcall(applyBgImage, c.bgImage) end
+
+    if type(c.headless) == "boolean" and S.setHeadless then pcall(S.setHeadless, c.headless) end
+    if type(c.korblox) == "boolean" and S.setKorR then pcall(S.setKorR, c.korblox) end
+    if type(c.force) == "boolean" and S.setForce then pcall(S.setForce, c.force) end
+    if type(c.infJump) == "boolean" and S.setInf then pcall(S.setInf, c.infJump) end
+    if type(c.noclip) == "boolean" and S.setNoClip then pcall(S.setNoClip, c.noclip) end
+    if type(c.godHealth) == "boolean" and S.rowHealth then pcall(S.rowHealth, c.godHealth) end
+    if type(c.protect) == "boolean" and S.rowProtect then pcall(S.rowProtect, c.protect) end
+
+    if type(c.boost) == "boolean" and S.setBoost then
+        pcall(S.setBoost, c.boost)
+        if c.boost then
+            if S.rowShadow then pcall(S.rowShadow, c.shadowsOff ~= false) end
+            if S.rowFx then pcall(S.rowFx, c.fxOff ~= false) end
+            if S.rowParts then pcall(S.rowParts, c.partsOff ~= false) end
+        end
+    end
+    if type(c.cap) == "number" then S.cap = c.cap end
+
+    if type(c.sky) == "string" and c.sky ~= "off" then pcall(applySky, c.sky) end
+
+    if S.setHudRow and c.hudOn == true then pcall(S.setHudRow, true) end
+    if type(c.hudX) == "number" and type(c.hudY) == "number" then
+        S.hudPos = Vector2.new(c.hudX, c.hudY)
+        if S.hudFrame then S.hudFrame.Position = UDim2.fromOffset(c.hudX, c.hudY) end
+    end
+
+    if type(c.bgOn) == "boolean" then setBg(c.bgOn) end
+    if S.setBgRow and type(c.bgOn) == "boolean" then pcall(S.setBgRow, c.bgOn) end
+
+    if type(c.third) == "boolean" and c.third and S.setThird then pcall(S.setThird, true) end
+end
+
+if S.cfg then task.defer(function() pcall(applyCfg) end) end
 
 pcall(function()
     CAS:BindActionAtPriority("SleepMenu", function(_, state, input)
