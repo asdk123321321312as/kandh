@@ -91,7 +91,7 @@ local OKC     = Color3.fromRGB(120, 220, 160)
 local WARN    = Color3.fromRGB(240, 200, 90)
 local BAD     = Color3.fromRGB(235, 95, 95)
 
-local BG_IMAGE = "117438939102145"
+local BG_IMAGE = "96662760884258"
 
 local CONFIG = { korbloxRight = false, headless = false, force = false, infJump = false, jumpLimit = -1, noclip = false }
 
@@ -134,7 +134,7 @@ local S = {
 
     setHeadless = nil, setKorR = nil, setForce = nil, setBoost = nil, setInf = nil,
     setNoClip = nil, setHudRow = nil, setThird = nil, setSpeed = nil, setDash = nil,
-    rowShadow = nil, rowFx = nil, rowParts = nil, rowTex = nil,
+    rowShadow = nil, rowFx = nil, rowParts = nil, rowTex = nil, rowProtect = nil, rowHealth = nil,
 
     visOffset = nil, visAlpha = nil, visSpeed = nil, visDashDist = nil, visDashCool = nil,
     visJump = nil, visFov = nil, visBgSpeed = nil, visCap = nil, paintMode = nil,
@@ -2067,8 +2067,11 @@ end))
 
 -- ============================== меню ==============================
 
-local function create(class, props, parent)
-    local o = Instance.new(class)
+local W_SHELL = 620
+local H_SHELL = 400
+
+local function create(cls, props, parent)
+    local o = Instance.new(cls)
     for k, v in pairs(props) do o[k] = v end
     if parent then o.Parent = parent end
     return o
@@ -2081,7 +2084,7 @@ local function corner(o, r)
 end
 
 local function tween(o, props, t, style, dir)
-    TweenS:Create(o, TweenInfo.new(t or 0.18, style or Enum.EasingStyle.Quart, dir or Enum.EasingDirection.Out), props):Play()
+    TweenS:Create(o, TweenInfo.new(t or 0.16, style or Enum.EasingStyle.Quart, dir or Enum.EasingDirection.Out), props):Play()
 end
 
 local function ripple(parent)
@@ -2095,11 +2098,11 @@ local function ripple(parent)
     }, parent)
     corner(r, 999)
     tween(r, {
-        Size = UDim2.fromOffset(220, 220),
-        Position = UDim2.new(0.5, -110, 0.5, -110),
+        Size = UDim2.fromOffset(200, 200),
+        Position = UDim2.new(0.5, -100, 0.5, -100),
         BackgroundTransparency = 1,
-    }, 0.5)
-    task.delay(0.55, function() pcall(function() r:Destroy() end) end)
+    }, 0.45)
+    task.delay(0.5, function() pcall(function() r:Destroy() end) end)
 end
 
 local function status(text, color)
@@ -2108,9 +2111,9 @@ local function status(text, color)
     local token = S.statusToken
     S.statusLabel.Text = text
     S.statusLabel.TextColor3 = color or Color3.fromRGB(226, 160, 190)
-    S.statusLabel.Position = UDim2.fromOffset(6, 2)
+    S.statusLabel.Position = UDim2.fromOffset(5, 2)
     tween(S.statusLabel, { TextTransparency = 0 }, 0.12)
-    tween(S.statusLabel, { Position = UDim2.fromOffset(6, 0) }, 0.22)
+    tween(S.statusLabel, { Position = UDim2.fromOffset(5, 0) }, 0.2)
     task.delay(1.8, function()
         if S.statusToken == token then tween(S.statusLabel, { TextTransparency = 1 }, 0.5) end
     end)
@@ -2118,7 +2121,7 @@ end
 
 local function section(text)
     local f = create("Frame", {
-        Size = UDim2.new(1, -6, 0, 20),
+        Size = UDim2.new(1, -4, 0, 16),
         BackgroundTransparency = 1,
     }, S.panel)
 
@@ -2127,7 +2130,7 @@ local function section(text)
         AutomaticSize = Enum.AutomaticSize.X,
         BackgroundTransparency = 1,
         Font = Enum.Font.GothamBold,
-        TextSize = 11,
+        TextSize = 10,
         TextColor3 = SUB,
         TextXAlignment = Enum.TextXAlignment.Left,
         Text = text,
@@ -2143,45 +2146,48 @@ local function section(text)
     task.defer(function()
         local w = l.AbsoluteSize.X
         if w > 0 then
-            line.Size = UDim2.new(1, -(w + 12), 0, 1)
-            line.Position = UDim2.new(0, w + 8, 0.5, 0)
+            line.Size = UDim2.new(1, -(w + 10), 0, 1)
+            line.Position = UDim2.new(0, w + 6, 0.5, 0)
         end
     end)
 end
 
 local function row(text, default, cb, h)
     local r = create("Frame", {
-        Size = UDim2.new(1, -6, 0, h or 56),
+        Size = UDim2.new(1, -4, 0, h or 42),
         BackgroundColor3 = ROW,
         BackgroundTransparency = 0.08,
         BorderSizePixel = 0,
         ClipsDescendants = true,
     }, S.panel)
-    corner(r, 14)
+    corner(r, 11)
     local sc = Instance.new("UIScale", r)
 
     create("TextLabel", {
-        Size = UDim2.new(1, -100, 1, 0),
-        Position = UDim2.fromOffset(17, 0),
+        Size = UDim2.new(1, -80, 1, 0),
+        Position = UDim2.fromOffset(13, 0),
         BackgroundTransparency = 1,
         Font = Enum.Font.Gotham,
-        TextSize = 18,
+        TextSize = 14,
         TextColor3 = TEXT,
         TextXAlignment = Enum.TextXAlignment.Left,
         Text = text,
     }, r)
 
     local t = create("Frame", {
-        Size = UDim2.fromOffset(64, 34),
-        Position = UDim2.new(1, -78, 0.5, -17),
-        BackgroundColor3 = default and ACCENT or OFF,
+        Size = UDim2.fromOffset(50, 26),
+        Position = UDim2.new(1, -62, 0.5, -13),
+        BackgroundColor3 = OFF,
         BorderSizePixel = 0,
     }, r)
     corner(t, 999)
+    if default then t.BackgroundColor3 = ACCENT end
 
+    local kx = 4
+    if default then kx = 26 end
     local k = create("Frame", {
-        Size = UDim2.fromOffset(26, 26),
-        Position = default and UDim2.fromOffset(34, 4) or UDim2.fromOffset(4, 4),
+        Size = UDim2.fromOffset(20, 20),
+        Position = UDim2.fromOffset(kx, 3),
         BackgroundColor3 = Color3.fromRGB(255, 255, 255),
         BorderSizePixel = 0,
     }, t)
@@ -2189,8 +2195,10 @@ local function row(text, default, cb, h)
 
     local state = default
     local function paint(v)
-        tween(t, { BackgroundColor3 = v and ACCENT or OFF }, 0.16)
-        tween(k, { Position = v and UDim2.fromOffset(34, 4) or UDim2.fromOffset(4, 4) }, 0.2, Enum.EasingStyle.Back)
+        tween(t, { BackgroundColor3 = v and ACCENT or OFF }, 0.14)
+        local px = 4
+        if v then px = 26 end
+        tween(k, { Position = UDim2.fromOffset(px, 3) }, 0.18, Enum.EasingStyle.Back)
     end
 
     local btn = create("TextButton", {
@@ -2205,16 +2213,16 @@ local function row(text, default, cb, h)
     end)
     btn.MouseButton1Down:Connect(function()
         ripple(r)
-        tween(sc, { Scale = 0.985 }, 0.09)
+        tween(sc, { Scale = 0.985 }, 0.08)
     end)
-    btn.MouseButton1Up:Connect(function() tween(sc, { Scale = 1.015 }, 0.16) end)
+    btn.MouseButton1Up:Connect(function() tween(sc, { Scale = 1.015 }, 0.14) end)
     btn.MouseEnter:Connect(function()
-        tween(r, { BackgroundColor3 = ROW:Lerp(Color3.new(1, 1, 1), 0.08), BackgroundTransparency = 0 }, 0.14)
-        tween(sc, { Scale = 1.012 }, 0.16)
+        tween(r, { BackgroundColor3 = ROW:Lerp(Color3.new(1, 1, 1), 0.08), BackgroundTransparency = 0 }, 0.13)
+        tween(sc, { Scale = 1.01 }, 0.14)
     end)
     btn.MouseLeave:Connect(function()
-        tween(r, { BackgroundColor3 = ROW, BackgroundTransparency = 0.08 }, 0.16)
-        tween(sc, { Scale = 1 }, 0.16)
+        tween(r, { BackgroundColor3 = ROW, BackgroundTransparency = 0.08 }, 0.14)
+        tween(sc, { Scale = 1 }, 0.14)
     end)
 
     return function(v)
@@ -2226,21 +2234,24 @@ end
 
 local function button(text, cb, highlight)
     local r = create("Frame", {
-        Size = UDim2.new(1, -6, 0, 40),
+        Size = UDim2.new(1, -4, 0, 32),
         BackgroundColor3 = ROW,
         BackgroundTransparency = 0.08,
         BorderSizePixel = 0,
         ClipsDescendants = true,
     }, S.panel)
-    corner(r, 14)
+    corner(r, 11)
     local sc = Instance.new("UIScale", r)
+
+    local col = TEXT
+    if highlight then col = ACCENT end
 
     local l = create("TextLabel", {
         Size = UDim2.fromScale(1, 1),
         BackgroundTransparency = 1,
         Font = Enum.Font.GothamSemibold,
-        TextSize = 15,
-        TextColor3 = highlight and ACCENT or TEXT,
+        TextSize = 13,
+        TextColor3 = col,
         Text = text,
     }, r)
 
@@ -2251,26 +2262,26 @@ local function button(text, cb, highlight)
     }, r)
     btn.MouseButton1Click:Connect(function()
         tween(l, { TextColor3 = OKC }, 0.1)
-        task.delay(0.25, function() tween(l, { TextColor3 = highlight and ACCENT or TEXT }, 0.2) end)
+        task.delay(0.25, function() tween(l, { TextColor3 = col }, 0.2) end)
         task.spawn(withSave(function() pcall(cb) end))
     end)
     btn.MouseButton1Down:Connect(function()
         ripple(r)
-        tween(sc, { Scale = 0.985 }, 0.09)
+        tween(sc, { Scale = 0.985 }, 0.08)
     end)
-    btn.MouseButton1Up:Connect(function() tween(sc, { Scale = 1.015 }, 0.16) end)
+    btn.MouseButton1Up:Connect(function() tween(sc, { Scale = 1.015 }, 0.14) end)
     btn.MouseEnter:Connect(function()
-        tween(r, { BackgroundColor3 = ROW:Lerp(Color3.new(1, 1, 1), 0.08), BackgroundTransparency = 0 }, 0.14)
-        tween(sc, { Scale = 1.012 }, 0.16)
+        tween(r, { BackgroundColor3 = ROW:Lerp(Color3.new(1, 1, 1), 0.08), BackgroundTransparency = 0 }, 0.13)
+        tween(sc, { Scale = 1.01 }, 0.14)
     end)
     btn.MouseLeave:Connect(function()
-        tween(r, { BackgroundColor3 = ROW, BackgroundTransparency = 0.08 }, 0.16)
-        tween(sc, { Scale = 1 }, 0.16)
+        tween(r, { BackgroundColor3 = ROW, BackgroundTransparency = 0.08 }, 0.14)
+        tween(sc, { Scale = 1 }, 0.14)
     end)
     return l
 end
 
-local function chip(parent, text, cb, color)
+local function chip(parent, text, cb)
     local b = create("TextButton", {
         BackgroundColor3 = ROW,
         BackgroundTransparency = 0.05,
@@ -2278,84 +2289,76 @@ local function chip(parent, text, cb, color)
         AutoButtonColor = false,
         ClipsDescendants = true,
         Font = Enum.Font.GothamBold,
-        TextSize = 12,
+        TextSize = 11,
         TextColor3 = TEXT,
         Text = text,
     }, parent)
-    corner(b, 10)
+    corner(b, 8)
     local sc = Instance.new("UIScale", b)
-    if color then
-        create("Frame", {
-            Size = UDim2.fromOffset(8, 8),
-            Position = UDim2.new(0, 6, 0.5, -4),
-            BackgroundColor3 = color,
-            BorderSizePixel = 0,
-            ZIndex = 2,
-        }, b)
-    end
     b.MouseButton1Click:Connect(function()
         tween(b, { BackgroundColor3 = ACCENT, TextColor3 = BG }, 0.1)
-        task.delay(0.22, function() tween(b, { BackgroundColor3 = ROW, TextColor3 = TEXT }, 0.24) end)
+        task.delay(0.2, function() tween(b, { BackgroundColor3 = ROW, TextColor3 = TEXT }, 0.22) end)
         task.spawn(withSave(function() pcall(cb) end))
     end)
-    b.MouseButton1Down:Connect(function() tween(sc, { Scale = 0.94 }, 0.09) end)
-    b.MouseButton1Up:Connect(function() tween(sc, { Scale = 1.04 }, 0.16) end)
+    b.MouseButton1Down:Connect(function() tween(sc, { Scale = 0.94 }, 0.08) end)
+    b.MouseButton1Up:Connect(function() tween(sc, { Scale = 1.04 }, 0.14) end)
     b.MouseEnter:Connect(function()
-        tween(b, { BackgroundColor3 = ROW:Lerp(Color3.new(1, 1, 1), 0.1), BackgroundTransparency = 0 }, 0.14)
-        tween(sc, { Scale = 1.04 }, 0.16)
+        tween(b, { BackgroundColor3 = ROW:Lerp(Color3.new(1, 1, 1), 0.1), BackgroundTransparency = 0 }, 0.13)
+        tween(sc, { Scale = 1.04 }, 0.14)
     end)
     b.MouseLeave:Connect(function()
-        tween(b, { BackgroundColor3 = ROW, BackgroundTransparency = 0.05 }, 0.16)
-        tween(sc, { Scale = 1 }, 0.16)
+        tween(b, { BackgroundColor3 = ROW, BackgroundTransparency = 0.05 }, 0.14)
+        tween(sc, { Scale = 1 }, 0.14)
     end)
     return b
 end
 
 local function chipGrid(rows, cols)
     local f = create("Frame", {
-        Size = UDim2.new(1, -6, 0, rows * 40),
+        Size = UDim2.new(1, -4, 0, rows * 30),
         BackgroundTransparency = 1,
     }, S.panel)
     local g = Instance.new("UIGridLayout", f)
-    g.CellSize = UDim2.new(1 / cols, -4, 0, 36)
-    g.CellPadding = UDim2.fromOffset(4, 4)
+    g.CellSize = UDim2.new(1 / cols, -3, 0, 26)
+    g.CellPadding = UDim2.fromOffset(3, 3)
     return f
 end
 
 local function slider(text, min, max, default, cb, step, fmt)
     local r = create("Frame", {
-        Size = UDim2.new(1, -6, 0, 56),
+        Size = UDim2.new(1, -4, 0, 44),
         BackgroundColor3 = ROW,
         BackgroundTransparency = 0.08,
         BorderSizePixel = 0,
     }, S.panel)
-    corner(r, 14)
+    corner(r, 11)
 
     create("TextLabel", {
-        Size = UDim2.new(1, -80, 0, 20),
-        Position = UDim2.fromOffset(17, 8),
+        Size = UDim2.new(1, -66, 0, 16),
+        Position = UDim2.fromOffset(13, 6),
         BackgroundTransparency = 1,
         Font = Enum.Font.Gotham,
-        TextSize = 15,
+        TextSize = 13,
         TextColor3 = TEXT,
         TextXAlignment = Enum.TextXAlignment.Left,
         Text = text,
     }, r)
 
     local v = create("TextLabel", {
-        Size = UDim2.fromOffset(60, 20),
-        Position = UDim2.new(1, -74, 0, 8),
+        Size = UDim2.fromOffset(52, 16),
+        Position = UDim2.new(1, -60, 0, 6),
         BackgroundTransparency = 1,
         Font = Enum.Font.GothamBold,
-        TextSize = 14,
+        TextSize = 12,
         TextColor3 = ACCENT,
         TextXAlignment = Enum.TextXAlignment.Right,
-        Text = fmt and fmt(default) or tostring(default),
+        Text = "",
     }, r)
+    if fmt then v.Text = fmt(default) else v.Text = tostring(default) end
 
     local bar = create("Frame", {
-        Size = UDim2.new(1, -34, 0, 6),
-        Position = UDim2.fromOffset(17, 40),
+        Size = UDim2.new(1, -26, 0, 5),
+        Position = UDim2.fromOffset(13, 30),
         BackgroundColor3 = OFF,
         BorderSizePixel = 0,
     }, r)
@@ -2373,8 +2376,9 @@ local function slider(text, min, max, default, cb, step, fmt)
     local function setX(x)
         local rel = math.clamp((x - bar.AbsolutePosition.X) / math.max(bar.AbsoluteSize.X, 1), 0, 1)
         local raw = min + (max - min) * rel
-        local val = step and (math.floor(raw / step + 0.5) * step) or math.floor(raw + 0.5)
-        v.Text = fmt and fmt(val) or tostring(val)
+        local val = math.floor(raw + 0.5)
+        if step then val = math.floor(raw / step + 0.5) * step end
+        if fmt then v.Text = fmt(val) else v.Text = tostring(val) end
         fill.Size = UDim2.fromScale(rel, 1)
         wrapped(val)
     end
@@ -2396,38 +2400,38 @@ local function slider(text, min, max, default, cb, step, fmt)
     end))
     return function(v2)
         local rel = math.clamp((v2 - min) / (max - min), 0, 1)
-        v.Text = fmt and fmt(v2) or tostring(v2)
+        if fmt then v.Text = fmt(v2) else v.Text = tostring(v2) end
         fill.Size = UDim2.fromScale(rel, 1)
     end
 end
 
 local function textbox(text, default, cb)
     local r = create("Frame", {
-        Size = UDim2.new(1, -6, 0, 60),
+        Size = UDim2.new(1, -4, 0, 50),
         BackgroundColor3 = ROW,
         BackgroundTransparency = 0.08,
         BorderSizePixel = 0,
     }, S.panel)
-    corner(r, 14)
+    corner(r, 11)
 
     create("TextLabel", {
-        Size = UDim2.new(1, -26, 0, 15),
-        Position = UDim2.fromOffset(17, 8),
+        Size = UDim2.new(1, -20, 0, 13),
+        Position = UDim2.fromOffset(13, 6),
         BackgroundTransparency = 1,
         Font = Enum.Font.GothamSemibold,
-        TextSize = 11,
+        TextSize = 10,
         TextColor3 = SUB,
         TextXAlignment = Enum.TextXAlignment.Left,
         Text = text,
     }, r)
 
     local box = create("TextBox", {
-        Size = UDim2.new(1, -34, 0, 26),
-        Position = UDim2.fromOffset(17, 26),
+        Size = UDim2.new(1, -26, 0, 22),
+        Position = UDim2.fromOffset(13, 21),
         BackgroundColor3 = BG,
         BorderSizePixel = 0,
         Font = Enum.Font.Gotham,
-        TextSize = 12,
+        TextSize = 11,
         TextColor3 = TEXT,
         TextXAlignment = Enum.TextXAlignment.Left,
         PlaceholderText = "id или rbxasset://...",
@@ -2435,15 +2439,15 @@ local function textbox(text, default, cb)
         Text = default or "",
         ClearTextOnFocus = false,
     }, r)
-    corner(box, 8)
+    corner(box, 7)
     local bs = Instance.new("UIStroke", box)
     bs.Color = STROKE
     bs.Thickness = 1
     bs.Transparency = 0.35
 
-    box.Focused:Connect(function() tween(bs, { Color = ACCENT, Transparency = 0 }, 0.14) end)
+    box.Focused:Connect(function() tween(bs, { Color = ACCENT, Transparency = 0 }, 0.13) end)
     box.FocusLost:Connect(function()
-        tween(bs, { Color = STROKE, Transparency = 0.35 }, 0.16)
+        tween(bs, { Color = STROKE, Transparency = 0.35 }, 0.15)
         task.spawn(withSave(function() pcall(cb, box.Text) end))
     end)
     return box
@@ -2468,7 +2472,9 @@ local function applyBgImage(txt)
     img.Visible = true
     img.ImageTransparency = 0
 
-    local id = txt:match("^(%d+)$") or txt:match("rbxassetid://(%d+)") or txt:match("id=(%d+)")
+    local id = txt:match("^(%d+)$")
+    if not id then id = txt:match("rbxassetid://(%d+)") end
+    if not id then id = txt:match("id=(%d+)") end
     if not id then
         img.Image = txt
         return
@@ -2514,11 +2520,11 @@ local function setOpen(force)
     if S.open then
         S.shell.Visible = true
         S.shell.BackgroundTransparency = 1
-        S.shell.Size = UDim2.fromOffset(740, 500)
-        tween(S.shell, { BackgroundTransparency = 0.08, Size = UDim2.fromOffset(780, 530) }, 0.3, Enum.EasingStyle.Back)
+        S.shell.Size = UDim2.fromOffset(W_SHELL - 30, H_SHELL - 24)
+        tween(S.shell, { BackgroundTransparency = 0.08, Size = UDim2.fromOffset(W_SHELL, H_SHELL) }, 0.28, Enum.EasingStyle.Back)
     else
-        tween(S.shell, { BackgroundTransparency = 1, Size = UDim2.fromOffset(750, 512) }, 0.17, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-        task.delay(0.19, function() if not S.open and S.shell then S.shell.Visible = false end end)
+        tween(S.shell, { BackgroundTransparency = 1, Size = UDim2.fromOffset(W_SHELL - 20, H_SHELL - 16) }, 0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+        task.delay(0.18, function() if not S.open and S.shell then S.shell.Visible = false end end)
     end
 end
 
@@ -2527,21 +2533,23 @@ local function setTab(id)
     for k, p in pairs(S.pages) do
         if k == id then
             p.Visible = true
-            p.Position = UDim2.fromOffset(12, 208)
-            tween(p, { Position = UDim2.fromOffset(12, 202) }, 0.18)
+            p.Position = UDim2.fromOffset(10, 145)
+            tween(p, { Position = UDim2.fromOffset(10, 140) }, 0.16)
         else
             p.Visible = false
         end
     end
     for k, b in pairs(S.tabBtns) do
         if k == id then
-            tween(b, { BackgroundColor3 = ACCENT, TextColor3 = Color3.fromRGB(20, 17, 30), BackgroundTransparency = 0 }, 0.16)
+            tween(b, { BackgroundColor3 = ACCENT, TextColor3 = Color3.fromRGB(20, 17, 30), BackgroundTransparency = 0 }, 0.14)
         else
-            tween(b, { BackgroundColor3 = ROW, TextColor3 = Color3.fromRGB(210, 205, 220), BackgroundTransparency = 0.08 }, 0.16)
+            tween(b, { BackgroundColor3 = ROW, TextColor3 = Color3.fromRGB(210, 205, 220), BackgroundTransparency = 0.08 }, 0.14)
         end
     end
     for _, t in ipairs(TABS) do
-        if t.id == id and S.categoryLabel then S.categoryLabel.Text = string.upper(t.label) end
+        if t.id == id and S.categoryLabel then
+            S.categoryLabel.Text = string.upper(t.label)
+        end
     end
 end
 
@@ -2558,26 +2566,27 @@ local function setHud(on)
     if on then
         S.hudFrame.Visible = true
         S.hudFrame.BackgroundTransparency = 1
-        tween(S.hudFrame, { BackgroundTransparency = 0.12 }, 0.22)
+        tween(S.hudFrame, { BackgroundTransparency = 0.12 }, 0.2)
     else
-        tween(S.hudFrame, { BackgroundTransparency = 1 }, 0.16)
-        task.delay(0.17, function() if not S.hudOn and S.hudFrame then S.hudFrame.Visible = false end end)
+        tween(S.hudFrame, { BackgroundTransparency = 1 }, 0.15)
+        task.delay(0.16, function() if not S.hudOn and S.hudFrame then S.hudFrame.Visible = false end end)
     end
 end
 
 local function buildHud()
     local cam = WS.CurrentCamera
-    local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
+    local vp = Vector2.new(1280, 720)
+    if cam then vp = cam.ViewportSize end
 
     S.hudFrame = create("Frame", {
-        Size = UDim2.fromOffset(132, 58),
+        Size = UDim2.fromOffset(120, 52),
         BackgroundColor3 = BG,
         BackgroundTransparency = 0.12,
         BorderSizePixel = 0,
         Visible = false,
         ZIndex = 5,
     }, S.gui)
-    corner(S.hudFrame, 10)
+    corner(S.hudFrame, 9)
 
     local st = Instance.new("UIStroke", S.hudFrame)
     st.Thickness = 1
@@ -2586,13 +2595,15 @@ local function buildHud()
     sg.Color = ColorSequence.new(ACCENT, ACCENT2)
     sg.Parent = st
 
-    S.hudFrame.Position = S.hudPos
-        and UDim2.fromOffset(S.hudPos.X, S.hudPos.Y)
-        or UDim2.fromOffset(vp.X - 152, 70)
+    if S.hudPos then
+        S.hudFrame.Position = UDim2.fromOffset(S.hudPos.X, S.hudPos.Y)
+    else
+        S.hudFrame.Position = UDim2.fromOffset(vp.X - 140, 70)
+    end
 
     create("TextLabel", {
-        Size = UDim2.new(1, -14, 0, 12),
-        Position = UDim2.fromOffset(8, 5),
+        Size = UDim2.new(1, -12, 0, 11),
+        Position = UDim2.fromOffset(7, 4),
         BackgroundTransparency = 1,
         Font = Enum.Font.GothamBold,
         TextSize = 8,
@@ -2603,8 +2614,8 @@ local function buildHud()
 
     local function line(y, label)
         create("TextLabel", {
-            Size = UDim2.fromOffset(48, 16),
-            Position = UDim2.fromOffset(9, y),
+            Size = UDim2.fromOffset(44, 15),
+            Position = UDim2.fromOffset(8, y),
             BackgroundTransparency = 1,
             Font = Enum.Font.GothamBold,
             TextSize = 9,
@@ -2613,22 +2624,23 @@ local function buildHud()
             Text = label,
         }, S.hudFrame)
         return create("TextLabel", {
-            Size = UDim2.fromOffset(58, 16),
-            Position = UDim2.new(1, -68, 0, y),
+            Size = UDim2.fromOffset(52, 15),
+            Position = UDim2.new(1, -60, 0, y),
             BackgroundTransparency = 1,
             Font = Enum.Font.GothamBlack,
-            TextSize = 12,
+            TextSize = 11,
             TextColor3 = TEXT,
             TextXAlignment = Enum.TextXAlignment.Right,
             Text = "--",
         }, S.hudFrame)
     end
 
-    S.hudFps = line(18, "FPS")
-    S.hudPing = line(35, "PING")
+    S.hudFps = line(16, "FPS")
+    S.hudPing = line(31, "PING")
 
     local hudDrag = false
-    local hudStart, hudStartPos
+    local hudStart = nil
+    local hudStartPos = nil
     S.hudFrame.InputBegan:Connect(function(i)
         if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
             hudDrag = true
@@ -2641,7 +2653,8 @@ local function buildHud()
         if i.UserInputType ~= Enum.UserInputType.MouseMovement and i.UserInputType ~= Enum.UserInputType.Touch then return end
         local d = i.Position - hudStart
         local c2 = WS.CurrentCamera
-        local size = c2 and c2.ViewportSize or Vector2.new(1280, 720)
+        local size = Vector2.new(1280, 720)
+        if c2 then size = c2.ViewportSize end
         local x = math.clamp(hudStartPos.X.Offset + d.X, 0, math.max(size.X - S.hudFrame.AbsoluteSize.X, 0))
         local y = math.clamp(hudStartPos.Y.Offset + d.Y, 0, math.max(size.Y - S.hudFrame.AbsoluteSize.Y, 0))
         S.hudFrame.Position = UDim2.fromOffset(x, y)
@@ -2666,21 +2679,27 @@ local function hudLoop()
         local span = now - lastT
         lastT = now
         if S.hudOn and S.hudFps and S.hudPing then
-            local fps = span > 0 and math.floor(frames / span + 0.5) or 0
+            local fps = 0
+            if span > 0 then fps = math.floor(frames / span + 0.5) end
             frames = 0
-            local ping
+            local ping = nil
             local ok, v = pcall(function()
                 return Stats.Network.ServerStatsItem["Data Ping"]:GetValue()
             end)
             if ok and type(v) == "number" then ping = math.floor(v + 0.5) end
             S.hudFps.Text = tostring(fps)
             S.hudFps.TextColor3 = hudTone(fps, 50, 28)
-            S.hudPing.Text = ping and tostring(ping) or "--"
             if ping then
-                if ping <= 80 then S.hudPing.TextColor3 = OKC
-                elseif ping <= 160 then S.hudPing.TextColor3 = WARN
-                else S.hudPing.TextColor3 = BAD end
+                S.hudPing.Text = tostring(ping)
+                if ping <= 80 then
+                    S.hudPing.TextColor3 = OKC
+                elseif ping <= 160 then
+                    S.hudPing.TextColor3 = WARN
+                else
+                    S.hudPing.TextColor3 = BAD
+                end
             else
+                S.hudPing.Text = "--"
                 S.hudPing.TextColor3 = SUB
             end
         else
@@ -2703,15 +2722,15 @@ local function build()
     pcall(ensureGrade)
 
     local shell = create("Frame", {
-        Position = UDim2.new(0.5, -390, 0.5, -265),
-        Size = UDim2.fromOffset(780, 530),
+        Position = UDim2.new(0.5, -W_SHELL / 2, 0.5, -H_SHELL / 2),
+        Size = UDim2.fromOffset(W_SHELL, H_SHELL),
         BackgroundColor3 = BG,
         BackgroundTransparency = 0.08,
         BorderSizePixel = 0,
         ClipsDescendants = true,
         Visible = false,
     }, S.gui)
-    corner(shell, 18)
+    corner(shell, 14)
     S.shell = shell
 
     local st = create("UIStroke", {
@@ -2772,22 +2791,22 @@ local function build()
             if S.bgOn and bgImg.Visible then
                 t = t + dt * (S.bgSpeed or 1)
                 bgImg.Position = UDim2.fromScale(
-                    -0.125 + math.sin(t * 0.22) * 0.025,
-                    -0.125 + math.cos(t * 0.17) * 0.025
+                    -0.125 + math.sin(t * 0.22) * 0.02,
+                    -0.125 + math.cos(t * 0.17) * 0.02
                 )
             end
         end
     end)
 
     local head = create("Frame", {
-        Size = UDim2.new(1, 0, 0, 85),
+        Size = UDim2.new(1, 0, 0, 62),
         BackgroundTransparency = 1,
         ZIndex = 3,
     }, shell)
 
     local dot = create("Frame", {
-        Size = UDim2.fromOffset(13, 13),
-        Position = UDim2.fromOffset(27, 35),
+        Size = UDim2.fromOffset(10, 10),
+        Position = UDim2.fromOffset(20, 25),
         BackgroundColor3 = Color3.fromRGB(220, 100, 175),
         BorderSizePixel = 0,
     }, head)
@@ -2802,48 +2821,48 @@ local function build()
     end)
 
     create("TextLabel", {
-        Position = UDim2.fromOffset(50, 20),
-        Size = UDim2.fromOffset(400, 45),
+        Position = UDim2.fromOffset(38, 12),
+        Size = UDim2.fromOffset(320, 36),
         BackgroundTransparency = 1,
         Text = "SLEEPSCRIPT",
         TextColor3 = TEXT,
-        TextSize = 27,
+        TextSize = 20,
         Font = Enum.Font.GothamBold,
         TextXAlignment = Enum.TextXAlignment.Left,
     }, head)
 
     local close = create("TextButton", {
-        Size = UDim2.fromOffset(44, 44),
-        Position = UDim2.new(1, -60, 0, 20),
+        Size = UDim2.fromOffset(32, 32),
+        Position = UDim2.new(1, -44, 0, 14),
         BackgroundColor3 = ROW,
         BackgroundTransparency = 0.08,
         Text = "×",
         TextColor3 = TEXT,
-        TextSize = 28,
+        TextSize = 20,
         Font = Enum.Font.GothamBold,
         AutoButtonColor = false,
     }, head)
-    corner(close, 12)
+    corner(close, 9)
     close.MouseButton1Click:Connect(function() setOpen(false) end)
-    close.MouseEnter:Connect(function() tween(close, { BackgroundColor3 = Color3.fromRGB(126, 42, 74), BackgroundTransparency = 0 }, 0.14) end)
-    close.MouseLeave:Connect(function() tween(close, { BackgroundColor3 = ROW, BackgroundTransparency = 0.08 }, 0.14) end)
+    close.MouseEnter:Connect(function() tween(close, { BackgroundColor3 = Color3.fromRGB(126, 42, 74), BackgroundTransparency = 0 }, 0.13) end)
+    close.MouseLeave:Connect(function() tween(close, { BackgroundColor3 = ROW, BackgroundTransparency = 0.08 }, 0.13) end)
 
     local tabBar = create("Frame", {
-        Position = UDim2.fromOffset(12, 85),
-        Size = UDim2.new(1, -24, 0, 55),
+        Position = UDim2.fromOffset(10, 62),
+        Size = UDim2.new(1, -20, 0, 34),
         BackgroundTransparency = 1,
         ZIndex = 3,
     }, shell)
 
     local tl = Instance.new("UIListLayout")
     tl.FillDirection = Enum.FillDirection.Horizontal
-    tl.Padding = UDim.new(0, 7)
+    tl.Padding = UDim.new(0, 5)
     tl.SortOrder = Enum.SortOrder.LayoutOrder
     tl.Parent = tabBar
 
     create("Frame", {
-        Position = UDim2.fromOffset(12, 151),
-        Size = UDim2.new(1, -24, 0, 1),
+        Position = UDim2.fromOffset(10, 104),
+        Size = UDim2.new(1, -20, 0, 1),
         BackgroundColor3 = Color3.fromRGB(130, 125, 150),
         BackgroundTransparency = 0.45,
         BorderSizePixel = 0,
@@ -2851,12 +2870,12 @@ local function build()
     }, shell)
 
     S.categoryLabel = create("TextLabel", {
-        Position = UDim2.fromOffset(13, 162),
-        Size = UDim2.new(1, -26, 0, 35),
+        Position = UDim2.fromOffset(11, 110),
+        Size = UDim2.new(1, -22, 0, 24),
         BackgroundTransparency = 1,
         Text = "ВНЕШНОСТЬ",
         TextColor3 = Color3.fromRGB(195, 190, 210),
-        TextSize = 16,
+        TextSize = 13,
         Font = Enum.Font.GothamBold,
         TextXAlignment = Enum.TextXAlignment.Left,
         ZIndex = 3,
@@ -2865,27 +2884,27 @@ local function build()
     for i, t in ipairs(TABS) do
         local b = create("TextButton", {
             Name = t.id,
-            Size = UDim2.new(1 / #TABS, -7, 1, 0),
+            Size = UDim2.new(1 / #TABS, -5, 1, 0),
             LayoutOrder = i,
             BackgroundColor3 = ROW,
             BackgroundTransparency = 0.08,
             Text = t.label,
             TextColor3 = Color3.fromRGB(210, 205, 220),
-            TextSize = 13,
+            TextSize = 11,
             Font = Enum.Font.GothamBold,
             AutoButtonColor = false,
             ZIndex = 3,
         }, tabBar)
-        corner(b, 12)
+        corner(b, 9)
         local bsc = Instance.new("UIScale", b)
         S.tabBtns[t.id] = b
         b.MouseButton1Click:Connect(function() setTab(t.id) end)
-        b.MouseEnter:Connect(function() tween(bsc, { Scale = 1.05 }, 0.16) end)
-        b.MouseLeave:Connect(function() tween(bsc, { Scale = 1 }, 0.16) end)
+        b.MouseEnter:Connect(function() tween(bsc, { Scale = 1.05 }, 0.14) end)
+        b.MouseLeave:Connect(function() tween(bsc, { Scale = 1 }, 0.14) end)
 
         local p = create("ScrollingFrame", {
-            Size = UDim2.new(1, -24, 1, -216),
-            Position = UDim2.fromOffset(12, 202),
+            Size = UDim2.new(1, -20, 1, -152),
+            Position = UDim2.fromOffset(10, 140),
             BackgroundTransparency = 1,
             BorderSizePixel = 0,
             ScrollBarThickness = 3,
@@ -2898,22 +2917,22 @@ local function build()
             ZIndex = 3,
         }, shell)
         local lay = Instance.new("UIListLayout", p)
-        lay.Padding = UDim.new(0, 9)
+        lay.Padding = UDim.new(0, 6)
         S.pages[t.id] = p
     end
 
     local foot = create("Frame", {
-        Size = UDim2.new(1, -24, 0, 18),
-        Position = UDim2.new(0, 12, 1, -26),
+        Size = UDim2.new(1, -20, 0, 14),
+        Position = UDim2.new(0, 10, 1, -20),
         BackgroundTransparency = 1,
         ZIndex = 4,
     }, shell)
 
     S.statusLabel = create("TextLabel", {
-        Size = UDim2.new(1, -170, 1, 0),
+        Size = UDim2.new(1, -140, 1, 0),
         BackgroundTransparency = 1,
         Font = Enum.Font.GothamBold,
-        TextSize = 10,
+        TextSize = 9,
         TextColor3 = Color3.fromRGB(236, 176, 200),
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTransparency = 1,
@@ -2921,11 +2940,11 @@ local function build()
     }, foot)
 
     create("TextLabel", {
-        Size = UDim2.fromOffset(160, 18),
-        Position = UDim2.new(1, -160, 0, 0),
+        Size = UDim2.fromOffset(136, 14),
+        Position = UDim2.new(1, -136, 0, 0),
         BackgroundTransparency = 1,
         Font = Enum.Font.GothamBold,
-        TextSize = 10,
+        TextSize = 9,
         TextColor3 = SUB,
         TextXAlignment = Enum.TextXAlignment.Right,
         Text = "Z меню · X камера · H hud",
@@ -2939,20 +2958,20 @@ local function build()
         if v and not CONFIG.force and S.setForce then S.setForce(true) end
         local list = targets()
         for i = 1, #list do pcall(applyHeadless, list[i], v) end
-        status(v and "headless включён" or "headless выключен")
+        if v then status("headless включён") else status("headless выключен") end
     end)
     S.setKorR = row("Korblox правая нога", CONFIG.korbloxRight, function(v)
         CONFIG.korbloxRight = v
         if v and not CONFIG.force and S.setForce then S.setForce(true) end
         local list = targets()
         for i = 1, #list do pcall(applyKorbloxRight, list[i], v) end
-        status(v and "правая нога: korblox" or "правая нога: обычная")
+        if v then status("правая нога: korblox") else status("правая нога: обычная") end
     end)
     S.setForce = row("Жёсткая фиксация", CONFIG.force, function(v)
         CONFIG.force = v
         enforce()
-        status(v and "фиксация: жёсткая" or "фиксация: мягкая")
-    end, 50)
+        if v then status("фиксация: жёсткая") else status("фиксация: мягкая") end
+    end, 38)
 
     -- Голова
     S.panel = S.pages.head
@@ -2971,10 +2990,10 @@ local function build()
     end)
 
     S.accInfo = create("TextLabel", {
-        Size = UDim2.new(1, -6, 0, 18),
+        Size = UDim2.new(1, -4, 0, 16),
         BackgroundTransparency = 1,
         Font = Enum.Font.GothamBold,
-        TextSize = 10,
+        TextSize = 9,
         TextColor3 = SUB,
         TextXAlignment = Enum.TextXAlignment.Left,
         Text = "шляпа: не надета",
@@ -2995,7 +3014,7 @@ local function build()
     S.setInf = row("Бесконечный прыжок", CONFIG.infJump, function(v)
         CONFIG.infJump = v
         S.airJumps = 0
-        status(v and "прыжок: бесконечный" or "прыжок: обычный")
+        if v then status("прыжок: бесконечный") else status("прыжок: обычный") end
     end)
     S.visJump = slider("Прыжков в воздухе", -1, 10, CONFIG.jumpLimit, function(v)
         CONFIG.jumpLimit = v
@@ -3009,7 +3028,7 @@ local function build()
     section("СКОРОСТЬ")
     S.setSpeed = row("Спидхак", S.speedOn, function(v)
         applySpeed(v)
-        status(v and "скорость: " .. tostring(S.speedVal) or "скорость: обычная")
+        if v then status("скорость: " .. tostring(S.speedVal)) else status("скорость: обычная") end
     end)
     S.visSpeed = slider("Скорость", 16, 250, S.speedVal, function(v)
         S.speedVal = v
@@ -3056,7 +3075,7 @@ local function build()
         S.dashOn = v
         S.dashActive = false
         bindDash()
-        status(v and "дэш включён" or "дэш выключен")
+        if v then status("дэш включён") else status("дэш выключен") end
     end)
     S.visDashDist = slider("Дистанция", 6, 40, S.dashDist, function(v)
         S.dashDist = v
@@ -3085,30 +3104,32 @@ local function build()
     section("ТРЕТЬЕ ЛИЦО")
     S.setThird = row("Третье лицо (X)", S.thirdPerson, function(v)
         applyThirdPerson(v)
-        status(v and "камера: третье лицо" or "камера: обычная")
+        if v then status("камера: третье лицо") else status("камера: обычная") end
     end)
 
     -- Небо
     S.panel = S.pages.sky
     section("НЕБО")
-    local sg2 = chipGrid(6, 2)
-    for _, p in ipairs({
-        { t = "Выкл",     id = "off" },
-        { t = "Ночь",     id = "night" },
-        { t = "Космос",   id = "space" },
-        { t = "Закат",    id = "sunset" },
-        { t = "Сумерки",  id = "dusk" },
-        { t = "Классика", id = "classic" },
-        { t = "Пасмурно", id = "overcast" },
-        { t = "Пустота",  id = "void" },
-        { t = "Инферно",  id = "inferno" },
-        { t = "Лёд",      id = "ice" },
-        { t = "Матрица",  id = "matrix" },
-        { t = "Кровь",    id = "blood" },
-    }) do
-        chip(sg2, p.t, function()
-            applySky(p.id)
-            status("небо: " .. p.t:lower())
+    local skyBox = chipGrid(6, 2)
+    local SKY_LIST = {
+        { t = "Выкл",     k = "off" },
+        { t = "Ночь",     k = "night" },
+        { t = "Космос",   k = "space" },
+        { t = "Закат",    k = "sunset" },
+        { t = "Сумерки",  k = "dusk" },
+        { t = "Классика", k = "classic" },
+        { t = "Пасмурно", k = "overcast" },
+        { t = "Пустота",  k = "void" },
+        { t = "Инферно",  k = "inferno" },
+        { t = "Лёд",      k = "ice" },
+        { t = "Матрица",  k = "matrix" },
+        { t = "Кровь",    k = "blood" },
+    }
+    for _, sk in ipairs(SKY_LIST) do
+        local key = sk.k
+        chip(skyBox, sk.t, function()
+            applySky(key)
+            status("небо: " .. string.lower(sk.t))
         end)
     end
 
@@ -3117,30 +3138,35 @@ local function build()
     section("FPS BOOST")
     S.setBoost = row("FPS Boost", S.boost, function(v)
         S.boost = v
-        if v then S.shadowsOff, S.fxOff, S.partsOff, S.texOff = true, true, true, true end
+        if v then
+            S.shadowsOff = true
+            S.fxOff = true
+            S.partsOff = true
+            S.texOff = true
+        end
         if S.rowShadow then pcall(S.rowShadow, S.shadowsOff) end
         if S.rowFx then pcall(S.rowFx, S.fxOff) end
         if S.rowParts then pcall(S.rowParts, S.partsOff) end
         if S.rowTex then pcall(S.rowTex, S.texOff) end
         syncFps()
-        status(v and "boost включён" or "boost выключен")
-    end, 50)
+        if v then status("boost включён") else status("boost выключен") end
+    end, 38)
     S.rowShadow = row("Тени off", S.shadowsOff, function(v)
         S.shadowsOff = v
         setShadows(S.boost and v)
-    end, 44)
+    end, 34)
     S.rowFx = row("Постэффекты off", S.fxOff, function(v)
         S.fxOff = v
         setPostFx(S.boost and v)
-    end, 44)
+    end, 34)
     S.rowParts = row("Частицы off", S.partsOff, function(v)
         S.partsOff = v
         setParticles(S.boost and v)
-    end, 44)
+    end, 34)
     S.rowTex = row("Текстуры off", S.texOff, function(v)
         S.texOff = v
         setTextures(S.boost and v)
-    end, 44)
+    end, 34)
     S.visCap = slider("Лимит FPS", 30, 360, S.cap, function(v)
         setCap(v)
     end, 10)
@@ -3150,26 +3176,26 @@ local function build()
     section("HUD")
     S.setHudRow = row("Счётчик FPS и пинга", S.hudOn, function(v)
         setHud(v)
-        status(v and "HUD включён" or "HUD выключен")
+        if v then status("HUD включён") else status("HUD выключен") end
     end)
     section("КОЛЛИЗИИ")
     S.setNoClip = row("Ноклип", CONFIG.noclip, function(v)
         CONFIG.noclip = v
         local mine = LP.Character or myChar()
         pcall(setNoClip, v and mine or nil, v)
-        status(v and "ноклип включён" or "ноклип выключен")
+        if v then status("ноклип включён") else status("ноклип выключен") end
     end)
     section("ЗАЩИТА")
     S.rowProtect = row("Иммунитет к урону и чекпоинтам", S.protectParts, function(v)
         S.protectParts = v
         if v then scanHazards() else clearHazards() end
-        status(v and "иммунитет включён" or "иммунитет выключен")
+        if v then status("иммунитет включён") else status("иммунитет выключен") end
     end)
     S.rowHealth = row("Держать здоровье", S.godHealth, function(v)
         S.godHealth = v
         if v then healNow() end
-        status(v and "здоровье зафиксировано" or "здоровье свободно")
-    end, 44)
+        if v then status("здоровье зафиксировано") else status("здоровье свободно") end
+    end, 34)
     section("ФОН")
     S.visBgSpeed = slider("Скорость фона", 0, 3, S.bgSpeed, function(v)
         S.bgSpeed = v
@@ -3194,10 +3220,14 @@ local function build()
     setTab("look")
     buildHud()
 
-    local drag, ds, sp
+    local drag = false
+    local ds = nil
+    local sp = nil
     head.InputBegan:Connect(function(i)
         if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-            drag, ds, sp = true, i.Position, shell.Position
+            drag = true
+            ds = i.Position
+            sp = shell.Position
         end
     end)
     track(UIS.InputChanged:Connect(function(i)
@@ -3257,8 +3287,12 @@ task.spawn(function()
             continue
         end
         local d = (h.Position - head.Position).Magnitude
-        S.accInfo.Text = string.format("шляпа: %.2f от головы · %s", d, h.Anchored and "жёстко" or "свободно")
-        S.accInfo.TextColor3 = d < 2 and OKC or WARN
+        S.accInfo.Text = string.format("шляпа: %.2f от головы", d)
+        if d < 2 then
+            S.accInfo.TextColor3 = OKC
+        else
+            S.accInfo.TextColor3 = WARN
+        end
     end
 end)
 
@@ -3268,11 +3302,20 @@ local function applyCfg()
     local c = S.cfg
     if not c then return end
 
-    if S.visOffset and type(c.accOffset) == "number" then S.accOffsetY = c.accOffset S.visOffset(c.accOffset) end
-    if S.visAlpha and type(c.accAlpha) == "number" then S.accAlpha = c.accAlpha S.visAlpha(c.accAlpha) end
+    if S.visOffset and type(c.accOffset) == "number" then
+        S.accOffsetY = c.accOffset
+        S.visOffset(c.accOffset)
+    end
+    if S.visAlpha and type(c.accAlpha) == "number" then
+        S.accAlpha = c.accAlpha
+        S.visAlpha(c.accAlpha)
+    end
     if type(c.acc) == "number" and c.acc > 0 then pcall(setAcc, c.acc) end
 
-    if S.visSpeed and type(c.speedVal) == "number" then S.speedVal = c.speedVal S.visSpeed(c.speedVal) end
+    if S.visSpeed and type(c.speedVal) == "number" then
+        S.speedVal = c.speedVal
+        S.visSpeed(c.speedVal)
+    end
     if type(c.speedMode) == "string" then
         S.speedMode = c.speedMode
         if S.paintMode then pcall(S.paintMode) end
@@ -3282,13 +3325,29 @@ local function applyCfg()
         local k = Enum.KeyCode[c.dashKey]
         if k then S.dashKey = k end
     end
-    if S.visDashDist and type(c.dashDist) == "number" then S.dashDist = c.dashDist S.visDashDist(c.dashDist) end
-    if S.visDashCool and type(c.dashCool) == "number" then S.dashCool = c.dashCool S.visDashCool(c.dashCool) end
+    if S.visDashDist and type(c.dashDist) == "number" then
+        S.dashDist = c.dashDist
+        S.visDashDist(c.dashDist)
+    end
+    if S.visDashCool and type(c.dashCool) == "number" then
+        S.dashCool = c.dashCool
+        S.visDashCool(c.dashCool)
+    end
     if S.dashKeyBtn then S.dashKeyBtn.Text = "Клавиша: " .. S.dashKey.Name end
 
-    if S.visJump and type(c.jumpLimit) == "number" then CONFIG.jumpLimit = c.jumpLimit S.visJump(c.jumpLimit) end
-    if S.visFov and type(c.fov) == "number" then S.fovTarget = c.fov S.visFov(c.fov) pcall(applyFov) end
-    if S.visBgSpeed and type(c.bgSpeed) == "number" then S.bgSpeed = c.bgSpeed S.visBgSpeed(c.bgSpeed) end
+    if S.visJump and type(c.jumpLimit) == "number" then
+        CONFIG.jumpLimit = c.jumpLimit
+        S.visJump(c.jumpLimit)
+    end
+    if S.visFov and type(c.fov) == "number" then
+        S.fovTarget = c.fov
+        S.visFov(c.fov)
+        pcall(applyFov)
+    end
+    if S.visBgSpeed and type(c.bgSpeed) == "number" then
+        S.bgSpeed = c.bgSpeed
+        S.visBgSpeed(c.bgSpeed)
+    end
     if type(c.bgImage) == "string" then pcall(applyBgImage, c.bgImage) end
 
     if type(c.headless) == "boolean" and S.setHeadless then pcall(S.setHeadless, c.headless) end
@@ -3308,7 +3367,10 @@ local function applyCfg()
             if S.rowTex then pcall(S.rowTex, c.texOff ~= false) end
         end
     end
-    if type(c.cap) == "number" and S.visCap then S.visCap(c.cap) setCap(c.cap) end
+    if type(c.cap) == "number" and S.visCap then
+        S.visCap(c.cap)
+        setCap(c.cap)
+    end
 
     if type(c.sky) == "string" and c.sky ~= "off" then pcall(applySky, c.sky) end
 
@@ -3342,7 +3404,11 @@ pcall(function()
         if state ~= Enum.UserInputState.Begin then return Enum.ContextActionResult.Pass end
         if UIS:GetFocusedTextBox() then return Enum.ContextActionResult.Pass end
         if input.KeyCode == Enum.KeyCode.H then
-            if S.setHudRow then S.setHudRow(not S.hudOn) else setHud(not S.hudOn) end
+            if S.setHudRow then
+                S.setHudRow(not S.hudOn)
+            else
+                setHud(not S.hudOn)
+            end
             return Enum.ContextActionResult.Sink
         end
         return Enum.ContextActionResult.Pass
@@ -3354,7 +3420,11 @@ pcall(function()
         if state ~= Enum.UserInputState.Begin then return Enum.ContextActionResult.Pass end
         if UIS:GetFocusedTextBox() then return Enum.ContextActionResult.Pass end
         if input.KeyCode == Enum.KeyCode.X then
-            if S.setThird then S.setThird(not S.thirdPerson) else applyThirdPerson(not S.thirdPerson) end
+            if S.setThird then
+                S.setThird(not S.thirdPerson)
+            else
+                applyThirdPerson(not S.thirdPerson)
+            end
             return Enum.ContextActionResult.Sink
         end
         return Enum.ContextActionResult.Pass
@@ -3367,7 +3437,11 @@ track(UIS.InputBegan:Connect(function(input, gp)
     if input.KeyCode == Enum.KeyCode.Z then
         setOpen()
     elseif input.KeyCode == Enum.KeyCode.X then
-        if S.setThird then S.setThird(not S.thirdPerson) else applyThirdPerson(not S.thirdPerson) end
+        if S.setThird then
+            S.setThird(not S.thirdPerson)
+        else
+            applyThirdPerson(not S.thirdPerson)
+        end
     end
 end))
 
