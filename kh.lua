@@ -3,7 +3,7 @@
 print("[Sleep] старт")
 
 -- сюда можно вписать id картинки фона, например "rbxassetid://123456789"
-local BG_IMAGE = "86830395998193"
+local BG_IMAGE = "117438939102145"
 
 local function showFatal(msg)
     pcall(function() warn("[Sleep] " .. tostring(msg)) end)
@@ -633,26 +633,31 @@ local function hatAttachment(handle)
     return handle:FindFirstChildWhichIsA("Attachment")
 end
 
--- ставим шляпу от ВЕРХА головы, а не от её центра
-local function accOffsetFor(head, handle, att)
-    local lift = head.Size.Y * 0.5 + S.accOffsetY
-    if att then
-        return CFrame.new(0, lift, 0) * att.CFrame:Inverse()
+local function accJoint()
+    local handle = S.accHandle
+    if handle then
+        local w = handle:FindFirstChild("SleepAccWeld") or handle:FindFirstChild("AccessoryWeld")
+        if w then return w end
     end
-    local extra = handle.Size.Y * 0.25
-    return CFrame.new(0, lift + extra, 0)
+    local head = S.accHead
+    if head then return head:FindFirstChild("SleepAccWeld") end
+    return nil
 end
 
+-- свой Motor6D — только как страховка, если нативное крепление не встало
 local function weldAccTo(head, handle, offset)
-    local w = handle:FindFirstChild("SleepAccWeld")
-    if w then pcall(function() w:Destroy() end) end
-    local nw = Instance.new("Weld")
+    if not head or not handle then return end
+    local a = head:FindFirstChild("SleepAccWeld")
+    if a then pcall(function() a:Destroy() end) end
+    local b = handle:FindFirstChild("SleepAccWeld")
+    if b then pcall(function() b:Destroy() end) end
+    local nw = Instance.new("Motor6D")
     nw.Name = "SleepAccWeld"
     nw.Part0 = head
     nw.Part1 = handle
     nw.C0 = offset
     nw.C1 = CFrame.new()
-    nw.Parent = handle
+    nw.Parent = head
     return nw
 end
 
@@ -662,7 +667,7 @@ local function rebindAcc()
     local handle = S.accHandle
     if not head or not handle or not handle.Parent then return end
     S.accHead = head
-    S.accOffsetCF = accOffsetFor(head, handle, S.accAtt)
+    if not S.accOffsetCF then S.accOffsetCF = CFrame.new(0, head.Size.Y * 0.5 + S.accOffsetY, 0) end
     handle.CFrame = head.CFrame * S.accOffsetCF
     weldAccTo(head, handle, S.accOffsetCF)
 end
@@ -673,15 +678,15 @@ local function syncAccPose()
     if not handle or not handle.Parent then return end
     local head = headPartOf(LP.Character or myChar())
     if not head then return end
-    if head ~= S.accHead or not S.accOffsetCF then
+    if head ~= S.accHead then
         rebindAcc()
         return
     end
-    local w = handle:FindFirstChild("SleepAccWeld")
-    if not w or w.Part1 ~= head then
-        weldAccTo(head, handle, S.accOffsetCF)
-        handle.CFrame = head.CFrame * S.accOffsetCF
-    end
+    local w = accJoint()
+    if w and (w.Part0 == head or w.Part1 == head) then return end
+    S.accOffsetCF = S.accOffsetCF or CFrame.new(0, head.Size.Y * 0.5 + S.accOffsetY, 0)
+    weldAccTo(head, handle, S.accOffsetCF)
+    handle.CFrame = head.CFrame * S.accOffsetCF
 end
 
 function mountAcc()
@@ -692,8 +697,9 @@ function mountAcc()
     end
     if hasAcc() then return end
     local char = LP.Character or myChar()
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
     local head = headPartOf(char)
-    if not char or not head then
+    if not char or not head or not hum then
         S.accLast = "нет головы"
         return
     end
@@ -701,10 +707,11 @@ function mountAcc()
     local src = handleFrom(tpl)
     if not src then S.accState = "failed" S.accFailAt = os.clock() return end
 
-    local node = Instance.new("Model")
-    node.Name = "SleepHat"
-    node.Archivable = true
-    node:SetAttribute(S.accAttr, true)
+    -- собираем настоящий Accessory: так шляпу можно повесить нативным путём
+    local acc = Instance.new("Accessory")
+    acc.Name = "SleepHat"
+    acc.Archivable = true
+    acc:SetAttribute(S.accAttr, true)
 
     local handle = src:Clone()
     handle.Name = "Handle"
@@ -712,7 +719,7 @@ function mountAcc()
     handle:SetAttribute(S.accAttr, true)
     prepPart(handle)
     handle.Transparency = 0
-    handle.Parent = node
+    handle.Parent = acc
 
     local parts = { handle }
     for _, d in ipairs(tpl:GetDescendants()) do
@@ -721,12 +728,12 @@ function mountAcc()
             c.Archivable = true
             c:SetAttribute(S.accAttr, true)
             prepPart(c)
-            c.Parent = node
+            c.Parent = acc
             table.insert(parts, c)
         end
     end
 
-    stripJoints(node)
+    stripJoints(acc)
     for i = 2, #parts do
         local w = Instance.new("WeldConstraint")
         w.Part0 = handle
@@ -740,28 +747,50 @@ function mountAcc()
     end
 
     local att = hatAttachment(handle)
+    if not att then
+        att = Instance.new("Attachment")
+        att.Name = "HatAttachment"
+        att.Parent = handle
+    end
+
+    local lift = head.Size.Y * 0.5 + S.accOffsetY
+    att.CFrame = att.CFrame - Vector3.new(0, lift, 0)
+
     S.accHead = head
     S.accHandle = handle
     S.accAtt = att
-    S.accOffsetCF = accOffsetFor(head, handle, att)
-    handle.CFrame = head.CFrame * S.accOffsetCF
+    S.accNode = acc
+    S.accOffsetCF = CFrame.new(0, lift, 0)
 
-    -- держим шляпу в папке в Workspace: игры (Evade и подобные) чистят
-    -- содержимое персонажа и сносят велды, папку они не трогают
-    node.Parent = getFolder() or char
-    weldAccTo(head, handle, S.accOffsetCF)
-    S.accNode = node
+    pcall(function() hum:AddAccessory(acc) end)
+    if not acc.Parent then acc.Parent = char end
 
-    pcall(accAlphaApply, node)
-    S.accLast = "надет"
+    task.defer(function()
+        if not hasAcc() then return end
+        local w = accJoint()
+        if w and (w.Part0 == head or w.Part1 == head) then
+            -- нативное крепление встало: запоминаем фактическое положение
+            S.accOffsetCF = head.CFrame:Inverse() * handle.CFrame
+        else
+            handle.CFrame = head.CFrame * S.accOffsetCF
+            weldAccTo(head, handle, S.accOffsetCF)
+        end
+        pcall(accAlphaApply, acc)
+        S.accLast = "надет"
+    end)
 end
 
--- сторож: игра может снести велд или пересоздать персонажа
+-- сторож: игра может снести ноду или велд, персонаж может пересоздаться
 task.spawn(function()
     while true do
-        task.wait(0.25)
+        task.wait(0.2)
         if S.accCurrent == 0 then continue end
         if not hasAcc() then continue end
+        local c = LP.Character or myChar()
+        if not c then continue end
+        if S.accNode.Parent ~= c then
+            pcall(function() S.accNode.Parent = c end)
+        end
         pcall(syncAccPose)
     end
 end)
@@ -952,7 +981,7 @@ local function cleanupParts(list)
         -- аксессуар: жив, пока его велд висит на живом персонаже
         if p:GetAttribute(S.accAttr) then
             local h = p:IsA("BasePart") and p or p:FindFirstChild("Handle", true)
-            local w = h and h:FindFirstChild("SleepAccWeld")
+            local w = h and (h:FindFirstChild("SleepAccWeld") or h:FindFirstChild("AccessoryWeld"))
             local alive = false
             if w and w.Part1 then
                 for i = 1, #list do
@@ -2876,16 +2905,50 @@ local function applyBgImage(txt)
     end
     img.Visible = true
     local id = txt:match("(%d+)%s*$")
-    local forms = { txt }
-    if id then
-        table.insert(forms, "http://www.roblox.com/asset/?id=" .. id)
+
+    local function chain(list, rounds)
+        task.spawn(function()
+            for r = 1, rounds do
+                for i = 1, #list do
+                    if not img.Parent then return end
+                    img.Image = list[i]
+                    for _ = 1, 6 do
+                        task.wait(0.2)
+                        if img.IsLoaded then return end
+                    end
+                end
+            end
+        end)
     end
+
+    img.Image = txt
+    if not id then
+        chain({ txt }, 3)
+        return
+    end
+
+    -- ID может быть декой: достаём настоящий Texture
     task.spawn(function()
-        for i = 1, #forms do
-            if not img.Parent then return end
-            img.Image = forms[i]
-            task.wait(1.2)
-            if img.IsLoaded then return end
+        local real
+        local ok, objs = pcall(function() return game:GetObjects("rbxassetid://" .. id) end)
+        if ok and objs then
+            for _, o in ipairs(objs) do
+                if o:IsA("Decal") then real = o.Texture break end
+                if o:IsA("ImageLabel") or o:IsA("ImageButton") then real = o.Image break end
+            end
+            if not real then
+                for _, o in ipairs(objs) do
+                    for _, d in ipairs(o:GetDescendants()) do
+                        if d:IsA("Decal") then real = d.Texture break end
+                    end
+                    if real then break end
+                end
+            end
+        end
+        if real and real ~= "" then
+            img.Image = real
+        else
+            chain({ txt, "http://www.roblox.com/asset/?id=" .. id, "rbxthumb://type=Asset&id=" .. id .. "&w=768&h=768" }, 5)
         end
     end)
 end
@@ -3110,14 +3173,15 @@ local function build()
     S.shell = shell
     Instance.new("UICorner", shell).CornerRadius = UDim.new(0, 14)
 
+    -- рамка в палитре фото: бордо -> почти чёрный -> фиолет
     local st = Instance.new("UIStroke", shell)
     st.Thickness = 1
-    st.Transparency = 0.25
+    st.Transparency = 0.15
     local stg = Instance.new("UIGradient")
     stg.Color = ColorSequence.new({
-        ColorSequenceKeypoint.new(0, ACCENT),
-        ColorSequenceKeypoint.new(0.5, STROKE),
-        ColorSequenceKeypoint.new(1, ACCENT2),
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(126, 42, 74)),
+        ColorSequenceKeypoint.new(0.5, Color3.fromRGB(34, 26, 34)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(102, 76, 138)),
     })
     stg.Parent = st
 
@@ -3125,7 +3189,7 @@ local function build()
     local bgWrap = Instance.new("Frame")
     bgWrap.Name = "SleepBG"
     bgWrap.Size = UDim2.fromScale(1, 1)
-    bgWrap.BackgroundColor3 = Color3.fromRGB(8, 8, 11)
+    bgWrap.BackgroundColor3 = Color3.fromRGB(14, 12, 16)
     bgWrap.BorderSizePixel = 0
     bgWrap.ZIndex = 0
     bgWrap.ClipsDescendants = true
@@ -3147,11 +3211,11 @@ local function build()
     S.bgImg = bgImg
     pcall(applyBgImage, S.bgImage)
 
-    -- лёгкая вуаль только для читаемости текста
+    -- вуаль под светлую картинку: текст остаётся читаемым
     local bgDim = Instance.new("Frame")
     bgDim.Size = UDim2.fromScale(1, 1)
-    bgDim.BackgroundColor3 = Color3.fromRGB(5, 5, 8)
-    bgDim.BackgroundTransparency = 0.55
+    bgDim.BackgroundColor3 = Color3.fromRGB(10, 8, 12)
+    bgDim.BackgroundTransparency = 0.42
     bgDim.BorderSizePixel = 0
     bgDim.ZIndex = 2
     bgDim.Parent = bgWrap
@@ -3159,9 +3223,9 @@ local function build()
     local bgGrad = Instance.new("UIGradient")
     bgGrad.Rotation = 90
     bgGrad.Transparency = NumberSequence.new({
-        NumberSequenceKeypoint.new(0, 0.18),
-        NumberSequenceKeypoint.new(0.45, 0.62),
-        NumberSequenceKeypoint.new(1, 0.28),
+        NumberSequenceKeypoint.new(0, 0.2),
+        NumberSequenceKeypoint.new(0.45, 0.55),
+        NumberSequenceKeypoint.new(1, 0.32),
     })
     bgGrad.Parent = bgDim
 
@@ -3192,7 +3256,7 @@ local function build()
     local dot = Instance.new("Frame")
     dot.Size = UDim2.fromOffset(8, 8)
     dot.Position = UDim2.fromOffset(16, 17)
-    dot.BackgroundColor3 = ACCENT
+    dot.BackgroundColor3 = Color3.fromRGB(196, 90, 130)
     dot.BorderSizePixel = 0
     dot.Parent = head
     Instance.new("UICorner", dot).CornerRadius = UDim.new(1, 0)
@@ -3225,13 +3289,13 @@ local function build()
     close.AutoButtonColor = false
     close.Font = Enum.Font.GothamBold
     close.TextSize = 13
-    close.TextColor3 = SUB
+    close.TextColor3 = TEXT
     close.Text = "x"
     close.Parent = head
     Instance.new("UICorner", close).CornerRadius = UDim.new(0, 6)
     close.MouseButton1Click:Connect(function() setOpen(false) end)
-    close.MouseEnter:Connect(function() tw(close, 0.14, { BackgroundColor3 = ACCENT, TextColor3 = BG }) end)
-    close.MouseLeave:Connect(function() tw(close, 0.14, { BackgroundColor3 = ROW, TextColor3 = SUB }) end)
+    close.MouseEnter:Connect(function() tw(close, 0.14, { BackgroundColor3 = Color3.fromRGB(126, 42, 74) }) end)
+    close.MouseLeave:Connect(function() tw(close, 0.14, { BackgroundColor3 = ROW }) end)
 
     local bar = Instance.new("Frame")
     bar.Size = UDim2.new(1, -8, 0, 24)
@@ -3249,11 +3313,12 @@ local function build()
         b.Size = UDim2.fromOffset(56, 22)
         b.LayoutOrder = i
         b.BackgroundColor3 = ROW
+        b.BackgroundTransparency = 0.2
         b.BorderSizePixel = 0
         b.AutoButtonColor = false
         b.Font = Enum.Font.GothamBold
         b.TextSize = 9
-        b.TextColor3 = SUB
+        b.TextColor3 = TEXT
         b.Text = t.label
         b.Parent = bar
         Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
@@ -3301,7 +3366,7 @@ local function build()
     S.statusLabel.BackgroundTransparency = 1
     S.statusLabel.Font = Enum.Font.GothamBold
     S.statusLabel.TextSize = 9
-    S.statusLabel.TextColor3 = ACCENT
+    S.statusLabel.TextColor3 = Color3.fromRGB(226, 160, 190)
     S.statusLabel.TextXAlignment = Enum.TextXAlignment.Left
     S.statusLabel.TextTransparency = 1
     S.statusLabel.Text = ""
@@ -3350,6 +3415,7 @@ local function build()
         chip(ag, a.name, function()
             setAcc(a.id)
             status("аксессуар: " .. a.name)
+            task.delay(2.5, function() status("состояние: " .. tostring(S.accLast)) end)
         end)
     end
     chip(ag, "Снять", function()
