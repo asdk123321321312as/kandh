@@ -311,7 +311,6 @@ loadCfg()
 
 if S.cfg then
     if type(S.cfg.bgImage) == "string" then S.bgImage = S.cfg.bgImage end
-    if type(S.cfg.bgOn) == "boolean" then S.bgOn = S.cfg.bgOn end
     if type(S.cfg.bgSpeed) == "number" then S.bgSpeed = S.cfg.bgSpeed end
 end
 
@@ -948,27 +947,44 @@ end
 local function cleanupParts(list)
     if not S.partsFolder or not S.partsFolder.Parent then return end
     for _, p in ipairs(S.partsFolder:GetChildren()) do
-        if not p:GetAttribute(S.tailAttr) then
+        if p:GetAttribute(S.tailAttr) then continue end
+
+        -- аксессуар: жив, пока его велд висит на живом персонаже
+        if p:GetAttribute(S.accAttr) then
+            local h = p:IsA("BasePart") and p or p:FindFirstChild("Handle", true)
+            local w = h and h:FindFirstChild("SleepAccWeld")
             local alive = false
-            local function check(w)
-                if not w then return end
+            if w and w.Part1 then
                 for i = 1, #list do
-                    local c = list[i]
-                    if (w.Part0 and w.Part0:IsDescendantOf(c)) or (w.Part1 and w.Part1:IsDescendantOf(c)) then
+                    if w.Part1:IsDescendantOf(list[i]) then
                         alive = true
-                        return
+                        break
                     end
                 end
             end
-            if p:IsA("BasePart") then check(p:FindFirstChildWhichIsA("WeldConstraint")) end
-            if not alive then
-                for _, d in ipairs(p:GetDescendants()) do
-                    if d:IsA("WeldConstraint") then check(d) end
-                    if alive then break end
+            if not alive then pcall(function() p:Destroy() end) end
+            continue
+        end
+
+        local alive = false
+        local function check(w)
+            if not w then return end
+            for i = 1, #list do
+                local c = list[i]
+                if (w.Part0 and w.Part0:IsDescendantOf(c)) or (w.Part1 and w.Part1:IsDescendantOf(c)) then
+                    alive = true
+                    return
                 end
             end
-            if not alive then pcall(function() p:Destroy() end) end
         end
+        if p:IsA("BasePart") then check(p:FindFirstChildWhichIsA("WeldConstraint")) end
+        if not alive then
+            for _, d in ipairs(p:GetDescendants()) do
+                if d:IsA("WeldConstraint") then check(d) end
+                if alive then break end
+            end
+        end
+        if not alive then pcall(function() p:Destroy() end) end
     end
 end
 
@@ -2544,6 +2560,7 @@ local function row(text, default, cb, h)
     local r = Instance.new("Frame")
     r.Size = UDim2.new(1, -8, 0, h or 30)
     r.BackgroundColor3 = ROW
+    r.BackgroundTransparency = 0.28
     r.BorderSizePixel = 0
     r.ClipsDescendants = true
     r.Parent = S.panel
@@ -2599,11 +2616,11 @@ local function row(text, default, cb, h)
     end)
     btn.MouseButton1Up:Connect(function() twe(sc, 0.16, { Scale = 1.015 }) end)
     btn.MouseEnter:Connect(function()
-        tw(r, 0.14, { BackgroundColor3 = ROW:Lerp(Color3.new(1, 1, 1), 0.08) })
+        tw(r, 0.14, { BackgroundColor3 = ROW:Lerp(Color3.new(1, 1, 1), 0.08), BackgroundTransparency = 0.14 })
         twe(sc, 0.16, { Scale = 1.015 })
     end)
     btn.MouseLeave:Connect(function()
-        tw(r, 0.16, { BackgroundColor3 = ROW })
+        tw(r, 0.16, { BackgroundColor3 = ROW, BackgroundTransparency = 0.28 })
         twe(sc, 0.16, { Scale = 1 })
     end)
 
@@ -2618,6 +2635,7 @@ local function button(text, cb, highlight)
     local r = Instance.new("Frame")
     r.Size = UDim2.new(1, -8, 0, 28)
     r.BackgroundColor3 = ROW
+    r.BackgroundTransparency = 0.28
     r.BorderSizePixel = 0
     r.ClipsDescendants = true
     r.Parent = S.panel
@@ -2649,11 +2667,11 @@ local function button(text, cb, highlight)
     end)
     btn.MouseButton1Up:Connect(function() twe(sc, 0.16, { Scale = 1.015 }) end)
     btn.MouseEnter:Connect(function()
-        tw(r, 0.14, { BackgroundColor3 = ROW:Lerp(Color3.new(1, 1, 1), 0.08) })
+        tw(r, 0.14, { BackgroundColor3 = ROW:Lerp(Color3.new(1, 1, 1), 0.08), BackgroundTransparency = 0.14 })
         twe(sc, 0.16, { Scale = 1.015 })
     end)
     btn.MouseLeave:Connect(function()
-        tw(r, 0.16, { BackgroundColor3 = ROW })
+        tw(r, 0.16, { BackgroundColor3 = ROW, BackgroundTransparency = 0.28 })
         twe(sc, 0.16, { Scale = 1 })
     end)
     return l
@@ -2662,6 +2680,7 @@ end
 local function chip(parent, text, cb, color)
     local b = Instance.new("TextButton")
     b.BackgroundColor3 = ROW
+    b.BackgroundTransparency = 0.2
     b.BorderSizePixel = 0
     b.AutoButtonColor = false
     b.ClipsDescendants = true
@@ -2692,11 +2711,11 @@ local function chip(parent, text, cb, color)
     b.MouseButton1Down:Connect(function() twe(sc, 0.09, { Scale = 0.94 }) end)
     b.MouseButton1Up:Connect(function() twe(sc, 0.16, { Scale = 1.04 }) end)
     b.MouseEnter:Connect(function()
-        tw(b, 0.14, { BackgroundColor3 = ROW:Lerp(Color3.new(1, 1, 1), 0.1) })
+        tw(b, 0.14, { BackgroundColor3 = ROW:Lerp(Color3.new(1, 1, 1), 0.1), BackgroundTransparency = 0.08 })
         twe(sc, 0.16, { Scale = 1.04 })
     end)
     b.MouseLeave:Connect(function()
-        tw(b, 0.16, { BackgroundColor3 = ROW })
+        tw(b, 0.16, { BackgroundColor3 = ROW, BackgroundTransparency = 0.2 })
         twe(sc, 0.16, { Scale = 1 })
     end)
     return b
@@ -2717,6 +2736,7 @@ local function slider(text, min, max, default, cb, step, fmt)
     local r = Instance.new("Frame")
     r.Size = UDim2.new(1, -8, 0, 40)
     r.BackgroundColor3 = ROW
+    r.BackgroundTransparency = 0.3
     r.BorderSizePixel = 0
     r.Parent = S.panel
     Instance.new("UICorner", r).CornerRadius = UDim.new(0, 8)
@@ -2847,14 +2867,27 @@ local function applyBgImage(txt)
     txt = (txt or ""):gsub("%s", "")
     if txt:match("^%d+$") then txt = "rbxassetid://" .. txt end
     S.bgImage = txt
-    if not S.bgImg then return end
+    local img = S.bgImg
+    if not img then return end
     if txt == "" then
-        S.bgImg.Visible = false
-        S.bgImg.Image = ""
-    else
-        S.bgImg.Image = txt
-        S.bgImg.Visible = true
+        img.Visible = false
+        img.Image = ""
+        return
     end
+    img.Visible = true
+    local id = txt:match("(%d+)%s*$")
+    local forms = { txt }
+    if id then
+        table.insert(forms, "http://www.roblox.com/asset/?id=" .. id)
+    end
+    task.spawn(function()
+        for i = 1, #forms do
+            if not img.Parent then return end
+            img.Image = forms[i]
+            task.wait(1.2)
+            if img.IsLoaded then return end
+        end
+    end)
 end
 
 local function setOpen(force)
@@ -3096,9 +3129,10 @@ local function build()
     bgWrap.BorderSizePixel = 0
     bgWrap.ZIndex = 0
     bgWrap.ClipsDescendants = true
-    bgWrap.Visible = S.bgOn
+    bgWrap.Visible = true
     bgWrap.Parent = shell
     S.bgWrap = bgWrap
+    S.bgOn = true
 
     local bgImg = Instance.new("ImageLabel")
     bgImg.Name = "SleepBGImage"
@@ -3109,19 +3143,15 @@ local function build()
     bgImg.ScaleType = Enum.ScaleType.Crop
     bgImg.ImageTransparency = 0
     bgImg.ZIndex = 1
-    bgImg.Visible = false
     bgImg.Parent = bgWrap
     S.bgImg = bgImg
-    if S.bgImage ~= "" then
-        bgImg.Image = S.bgImage
-        bgImg.Visible = true
-    end
+    pcall(applyBgImage, S.bgImage)
 
-    -- лёгкая вуаль только для читаемости текста, картинка остаётся фоном
+    -- лёгкая вуаль только для читаемости текста
     local bgDim = Instance.new("Frame")
     bgDim.Size = UDim2.fromScale(1, 1)
     bgDim.BackgroundColor3 = Color3.fromRGB(5, 5, 8)
-    bgDim.BackgroundTransparency = 0.62
+    bgDim.BackgroundTransparency = 0.55
     bgDim.BorderSizePixel = 0
     bgDim.ZIndex = 2
     bgDim.Parent = bgWrap
@@ -3129,9 +3159,9 @@ local function build()
     local bgGrad = Instance.new("UIGradient")
     bgGrad.Rotation = 90
     bgGrad.Transparency = NumberSequence.new({
-        NumberSequenceKeypoint.new(0, 0.25),
-        NumberSequenceKeypoint.new(0.45, 0.7),
-        NumberSequenceKeypoint.new(1, 0.35),
+        NumberSequenceKeypoint.new(0, 0.18),
+        NumberSequenceKeypoint.new(0.45, 0.62),
+        NumberSequenceKeypoint.new(1, 0.28),
     })
     bgGrad.Parent = bgDim
 
@@ -3620,7 +3650,7 @@ local function applyCfg()
         if S.hudFrame then S.hudFrame.Position = UDim2.fromOffset(c.hudX, c.hudY) end
     end
 
-    if type(c.bgOn) == "boolean" then setBg(c.bgOn) end
+    setBg(true)
 
     if type(c.third) == "boolean" and c.third and S.setThird then pcall(S.setThird, true) end
 end
