@@ -3,7 +3,7 @@
 print("[Sleep] старт")
 
 -- сюда можно вписать id картинки фона, например "rbxassetid://123456789"
-local BG_IMAGE = ""
+local BG_IMAGE = "86830395998193"
 
 local function showFatal(msg)
     pcall(function() warn("[Sleep] " .. tostring(msg)) end)
