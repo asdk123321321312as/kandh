@@ -99,6 +99,7 @@ local S = {
     accTemplate = nil, accState = "idle", accMountAt = 0, accFailAt = 0, accCache = {},
     accAlpha = 0, accGen = 0, accNode = nil, accHead = nil, accHandle = nil, accAtt = nil,
     accOffsetCF = nil, accInfo = nil, accList = {}, accMode = nil, accWeld = nil, nativeFails = 0,
+    accTick = 0, accHeadAt = 0,
     weldMode = false,
     hidingNow = false, origT = "SleepOrigT", partsFolder = nil,
 
@@ -309,7 +310,7 @@ local function refreshScan()
 end
 
 local function targets()
-    if os.clock() - S.scanAt > 0.3 then refreshScan() end
+    if os.clock() - S.scanAt > 0.6 then refreshScan() end
     table.clear(S.tmpList)
     table.clear(S.tmpSeen)
     addModel(S.tmpList, S.tmpSeen, LP.Character)
@@ -427,7 +428,7 @@ end
 local function myChar()
     local c = LP.Character
     if c and c:FindFirstChild("Head") then return c end
-    if os.clock() - S.scanAt > 0.3 then refreshScan() end
+    if os.clock() - S.scanAt > 0.6 then refreshScan() end
     for _, m in ipairs(S.scanCache) do
         if m.Parent and m:FindFirstChild("Head") then return m end
     end
@@ -467,16 +468,6 @@ local function headPartOf(char)
     if hum then
         r = fromMotor(hum:FindFirstChild("Neck"))
         if r then return r end
-        local ok, accs = pcall(function() return hum:GetAccessories() end)
-        if ok and accs then
-            for _, a in ipairs(accs) do
-                local h = a:FindFirstChild("Handle")
-                if h and h:IsA("BasePart") then
-                    local w = a:FindFirstChildWhichIsA("Weld", true)
-                    if w and w.Part1 and w.Part1:IsA("BasePart") then return w.Part1 end
-                end
-            end
-        end
     end
     for _, d in ipairs(char:GetDescendants()) do
         if d:IsA("Motor6D") and d.Name:lower():find("neck", 1, true) then
@@ -501,6 +492,7 @@ local function clearAcc()
     if S.accNode then pcall(function() S.accNode:Destroy() end) end
     S.accNode, S.accHead, S.accHandle, S.accAtt, S.accOffsetCF = nil, nil, nil, nil, nil
     S.accMode = nil
+    S.accHeadAt = 0
     table.clear(S.accList)
 end
 
@@ -652,10 +644,8 @@ local function syncAccPose()
     if not hasAcc() then return end
     local handle = S.accHandle
     if not handle or not handle.Parent then return end
-    if S.accMode ~= "cframe" then return end
-    local head = headPartOf(LP.Character or myChar())
-    if not head then return end
-    S.accHead = head
+    local head = S.accHead
+    if not head or not head.Parent then return end
     handle.CFrame = headMountCF(head)
 end
 
@@ -665,6 +655,20 @@ local function accMark(node)
     for _, d in ipairs(node:GetDescendants()) do
         pcall(function() d:SetAttribute(S.accAttr, true) end)
     end
+end
+
+local function unhook(handle, head)
+    for _, d in ipairs(handle:GetChildren()) do
+        if d:IsA("JointInstance") or d:IsA("WeldConstraint") then pcall(function() d:Destroy() end) end
+    end
+    if head then
+        for _, d in ipairs(head:GetChildren()) do
+            if (d:IsA("JointInstance") or d:IsA("WeldConstraint")) and (d.Part0 == handle or d.Part1 == handle) then
+                pcall(function() d:Destroy() end)
+            end
+        end
+    end
+    S.accWeld = nil
 end
 
 local function weldedTo(handle, head)
@@ -695,8 +699,7 @@ local function tryNative(tpl, hum, char, head)
     local okAdd = pcall(function() hum:AddAccessory(clone) end)
     local h = clone:FindFirstChild("Handle") or clone:FindFirstChildWhichIsA("BasePart", true)
     if okAdd and h and h:IsDescendantOf(char) and weldedTo(h, head) then
-        local d = (h.Position - head.Position).Magnitude
-        if d < 4 then
+        if (h.Position - head.Position).Magnitude < 4 then
             return clone, h
         end
     end
@@ -803,6 +806,7 @@ function mountAcc()
     end
 
     S.accHead = head
+    S.accHeadAt = os.clock()
     S.accHandle = handle
     S.accNode = node
     S.accMode = mode
@@ -811,18 +815,6 @@ function mountAcc()
     if mode == "native" then
         pcall(accAlphaApply, node)
         S.accLast = "надет (native)"
-        task.delay(0.5, function()
-            if S.accNode ~= node then return end
-            local d = (handle.Position - head.Position).Magnitude
-            if not handle.Parent or not handle:IsDescendantOf(char) or d > 4 then
-                pcall(function() node:Destroy() end)
-                S.accNode, S.accHandle, S.accMode = nil, nil, nil
-                table.clear(S.accList)
-                S.nativeFails = S.nativeFails + 1
-                S.accState = "ready"
-                S.accMountAt = 0
-            end
-        end)
     else
         node.Parent = getFolder()
         handle.Anchored = false
@@ -834,19 +826,19 @@ function mountAcc()
         S.accWeld = w
         pcall(accAlphaApply, node)
         S.accLast = "надет (weld)"
-        task.delay(0.45, function()
-            if S.accNode ~= node or S.accMode ~= "weld" then return end
-            local d = (handle.Position - head.Position).Magnitude
-            if d > 4 then
-                pcall(function() w:Destroy() end)
-                S.accWeld = nil
-                S.accMode = "cframe"
-                handle.Anchored = true
-                handle.CFrame = headMountCF(head)
-                S.accLast = "надет (cframe)"
-            end
-        end)
     end
+
+    task.delay(0.35, function()
+        if S.accNode ~= node then return end
+        if not handle.Parent then return end
+        if not head.Parent then return end
+        unhook(handle, head)
+        if node.Parent ~= getFolder() then pcall(function() node.Parent = getFolder() end) end
+        handle.Anchored = true
+        handle.CFrame = headMountCF(head)
+        S.accMode = "cframe"
+        S.accLast = "надет (слежение)"
+    end)
 end
 
 track(RunS.RenderStepped:Connect(function()
@@ -854,14 +846,33 @@ track(RunS.RenderStepped:Connect(function()
     if not hasAcc() then return end
     local h = S.accHandle
     if not h or not h.Parent then return end
-    for i = 1, #S.accList do
-        local p = S.accList[i]
-        if p.Parent and p.LocalTransparencyModifier ~= 0 then p.LocalTransparencyModifier = 0 end
+
+    S.accTick = S.accTick + 1
+    if S.accTick % 4 == 0 then
+        for i = 1, #S.accList do
+            local p = S.accList[i]
+            if p.Parent and p.LocalTransparencyModifier ~= 0 then p.LocalTransparencyModifier = 0 end
+        end
     end
-    if S.accMode ~= "cframe" then return end
-    local head = headPartOf(LP.Character or myChar())
-    if not head then return end
-    S.accHead = head
+
+    local head = S.accHead
+    if not head or not head.Parent then
+        local now = os.clock()
+        if now - S.accHeadAt > 0.5 then
+            S.accHeadAt = now
+            head = headPartOf(LP.Character or myChar())
+            S.accHead = head
+        end
+    end
+    if not head or not head.Parent then return end
+
+    if S.accMode ~= "cframe" then
+        if (h.Position - head.Position).Magnitude > 2.5 then
+            h.CFrame = headMountCF(head)
+        end
+        return
+    end
+
     h.CFrame = headMountCF(head)
 end))
 
@@ -872,11 +883,10 @@ task.spawn(function()
         if not hasAcc() then continue end
         local c = LP.Character or myChar()
         if not c then continue end
-        local want = (S.accMode == "native") and c or getFolder()
+        local want = getFolder()
         if S.accNode.Parent ~= want then
             pcall(function() S.accNode.Parent = want end)
         end
-        if S.accMode == "cframe" then pcall(syncAccPose) end
     end
 end)
 
@@ -1442,7 +1452,7 @@ end
 
 task.spawn(function()
     while true do
-        task.wait(4)
+        task.wait(5)
         if S.protectParts then pcall(scanHazards) end
     end
 end)
@@ -2016,7 +2026,7 @@ end))
 
 task.spawn(function()
     while true do
-        task.wait(1.5)
+        task.wait(2)
         if S.boost then
             for i = 1, #S.killedParts do
                 local d = S.killedParts[i]
@@ -2054,9 +2064,7 @@ local function enforce()
 
     if S.accCurrent ~= 0 then
         if S.accState == "ready" then
-            if hasAcc() then
-                pcall(syncAccPose)
-            elseif os.clock() - S.accMountAt > 0.4 then
+            if not hasAcc() and os.clock() - S.accMountAt > 0.4 then
                 S.accMountAt = os.clock()
                 pcall(mountAcc)
             end
@@ -2082,7 +2090,7 @@ pcall(function()
             enforce()
         else
             S.enfAcc = S.enfAcc + dt
-            if S.enfAcc >= 0.1 then
+            if S.enfAcc >= 0.12 then
                 S.enfAcc = 0
                 enforce()
             end
@@ -2094,7 +2102,7 @@ end)
 if not S.bound then
     track(RunS.Heartbeat:Connect(function(dt)
         S.enfAcc = S.enfAcc + dt
-        if S.enfAcc >= 0.1 then S.enfAcc = 0 enforce() end
+        if S.enfAcc >= 0.12 then S.enfAcc = 0 enforce() end
     end))
 end
 
@@ -2110,6 +2118,8 @@ local function watchChar(char)
     S.airJumps = 0
     S.accMountAt = 0
     S.accState = S.accTemplate and "ready" or "idle"
+    S.accHead = nil
+    S.accHeadAt = 0
 
     enforce()
     for _, d in ipairs({ 0.2, 0.5, 0.9, 1.4, 2.2, 3.2 }) do
@@ -2183,7 +2193,7 @@ track(LP.CharacterAppearanceLoaded:Connect(enforce))
 S.lastChar = LP.Character
 task.spawn(function()
     while true do
-        task.wait(0.4)
+        task.wait(0.5)
         local c = myChar()
         if c and not S.watched[c] then watchChar(c) end
         if c and c ~= S.lastChar then
@@ -2790,7 +2800,7 @@ end
 
 local function spawnPetals(parent)
     S.petals = {}
-    for _ = 1, 7 do
+    for _ = 1, 5 do
         local p = create("Frame", {
             Size = UDim2.fromOffset(4, 4),
             Position = UDim2.fromScale(math.random(), math.random()),
@@ -2804,7 +2814,7 @@ local function spawnPetals(parent)
         table.insert(S.petals, p)
         task.spawn(function()
             while p.Parent do
-                local dur = math.random(60, 120) / 10
+                local dur = math.random(65, 125) / 10
                 tween(p, {
                     Position = UDim2.fromScale(
                         math.clamp(p.Position.X.Scale + (math.random() - 0.5) * 0.3, 0, 1),
@@ -3401,7 +3411,6 @@ task.spawn(function()
             S.accInfo.TextColor3 = OKC
         elseif d > 8 then
             S.accInfo.TextColor3 = BAD
-            if S.accCurrent ~= 0 then reAcc() end
         else
             S.accInfo.TextColor3 = WARN
         end
