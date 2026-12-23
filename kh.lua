@@ -92,16 +92,13 @@ local OKC     = Color3.fromRGB(120, 220, 160)
 local WARN    = Color3.fromRGB(240, 200, 90)
 local BAD     = Color3.fromRGB(235, 95, 95)
 
-local BG_IMAGE = "96662760884258"
-local BG_IMAGE_FALLBACKS = { "117438939102145", "108454870100959" }
-
 local CONFIG = { korbloxRight = false, headless = false, force = false, infJump = false, jumpLimit = -1, noclip = false }
 
 local S = {
     accCurrent = 0, accOffsetY = 0, accAttr = "SleepHatPart", accLast = "не запускалось",
     accTemplate = nil, accState = "idle", accMountAt = 0, accFailAt = 0, accCache = {},
     accAlpha = 0, accGen = 0, accNode = nil, accHead = nil, accHandle = nil, accAtt = nil,
-    accOffsetCF = nil, accInfo = nil, accList = {},
+    accOffsetCF = nil, accInfo = nil, accList = {}, accMode = nil, accWeld = nil,
     weldMode = false,
     hidingNow = false, origT = "SleepOrigT", partsFolder = nil,
 
@@ -129,7 +126,7 @@ local S = {
 
     hudOn = false, hudFrame = nil, hudFps = nil, hudPing = nil, hudPos = nil,
 
-    bgOn = true, bgSpeed = 1, bgImage = BG_IMAGE, bgWrap = nil, bgImg = nil, bgPetals = nil,
+    fxLayer = nil, petals = nil,
 
     gui = nil, shell = nil, shellScale = nil, open = false, pages = {}, tabBtns = {}, activeTab = nil,
     categoryLabel = nil, statusLabel = nil, statusToken = 0,
@@ -139,7 +136,7 @@ local S = {
     rowShadow = nil, rowFx = nil, rowParts = nil, rowTex = nil, rowProtect = nil, rowHealth = nil,
 
     visOffset = nil, visAlpha = nil, visSpeed = nil, visDashDist = nil, visDashCool = nil,
-    visJump = nil, visFov = nil, visBgSpeed = nil, visCap = nil, paintMode = nil,
+    visJump = nil, visFov = nil, visCap = nil, paintMode = nil,
 
     cfg = nil,
 
@@ -241,9 +238,6 @@ local function saveNow()
         hudOn = S.hudOn,
         hudX = S.hudPos and S.hudPos.X or nil,
         hudY = S.hudPos and S.hudPos.Y or nil,
-        bgOn = S.bgOn,
-        bgSpeed = S.bgSpeed,
-        bgImage = S.bgImage,
         protect = S.protectParts,
         godHealth = S.godHealth,
     }
@@ -281,11 +275,6 @@ local function loadCfg()
 end
 
 loadCfg()
-
-if S.cfg then
-    if type(S.cfg.bgImage) == "string" then S.bgImage = S.cfg.bgImage end
-    if type(S.cfg.bgSpeed) == "number" then S.bgSpeed = S.cfg.bgSpeed end
-end
 
 -- ============================== поиск целей ==============================
 
@@ -452,13 +441,17 @@ local function headPartOf(char)
     if not char then return nil end
     local hum = char:FindFirstChildOfClass("Humanoid")
 
-    for _, n in ipairs({ "Head", "head" }) do
-        local h = char:FindFirstChild(n)
-        if h then
-            if h:IsA("BasePart") then return h end
-            local inner = h:FindFirstChildWhichIsA("BasePart", true)
-            if inner then return inner end
+    local direct = char:FindFirstChild("Head") or char:FindFirstChild("head")
+    if direct then
+        if direct:IsA("BasePart") then return direct end
+        local best, bestSize = nil, -1
+        for _, d in ipairs(direct:GetDescendants()) do
+            if d:IsA("BasePart") then
+                local s = d.Size.X * d.Size.Y * d.Size.Z
+                if s > bestSize then best, bestSize = d, s end
+            end
         end
+        if best then return best end
     end
 
     for _, d in ipairs(char:GetDescendants()) do
@@ -474,6 +467,16 @@ local function headPartOf(char)
     if hum then
         r = fromMotor(hum:FindFirstChild("Neck"))
         if r then return r end
+        local ok, accs = pcall(function() return hum:GetAccessories() end)
+        if ok and accs then
+            for _, a in ipairs(accs) do
+                local h = a:FindFirstChild("Handle")
+                if h and h:IsA("BasePart") then
+                    local w = a:FindFirstChildWhichIsA("Weld", true)
+                    if w and w.Part1 and w.Part1:IsA("BasePart") then return w.Part1 end
+                end
+            end
+        end
     end
     for _, d in ipairs(char:GetDescendants()) do
         if d:IsA("Motor6D") and d.Name:lower():find("neck", 1, true) then
@@ -493,8 +496,11 @@ local function hasAcc()
 end
 
 local function clearAcc()
+    if S.accWeld then pcall(function() S.accWeld:Destroy() end) end
+    S.accWeld = nil
     if S.accNode then pcall(function() S.accNode:Destroy() end) end
     S.accNode, S.accHead, S.accHandle, S.accAtt, S.accOffsetCF = nil, nil, nil, nil, nil
+    S.accMode = nil
     table.clear(S.accList)
 end
 
@@ -628,73 +634,75 @@ local function hatAttachment(handle)
     return handle:FindFirstChildWhichIsA("Attachment")
 end
 
-local function accBaseOffset(head)
-    local s = head.Size
-    return CFrame.new(0, s.Y * 0.55 + S.accOffsetY, -s.Z * 0.35)
-end
-
-local function rebindAcc()
-    local char = LP.Character or myChar()
-    local head = headPartOf(char)
-    local handle = S.accHandle
-    if not head or not handle or not handle.Parent then return end
-    S.accHead = head
-    S.accOffsetCF = accBaseOffset(head)
-    handle.Anchored = true
-    handle.CFrame = head.CFrame * S.accOffsetCF
+local function headMountCF(head)
+    local att = head:FindFirstChild("HatAttachment")
+        or head:FindFirstChild("HairAttachment")
+        or head:FindFirstChild("AccessoryAttachment")
+    local base
+    if att and att:IsA("Attachment") then
+        base = att.WorldCFrame
+    else
+        local s = head.Size
+        base = head.CFrame * CFrame.new(0, s.Y * 0.55, -s.Z * 0.35)
+    end
+    return base * CFrame.new(0, S.accOffsetY, 0)
 end
 
 local function syncAccPose()
     if not hasAcc() then return end
     local handle = S.accHandle
     if not handle or not handle.Parent then return end
+    if S.accMode ~= "cframe" then return end
     local head = headPartOf(LP.Character or myChar())
     if not head then return end
-    if head ~= S.accHead or not S.accOffsetCF then
-        rebindAcc()
-        return
-    end
-    if not handle.Anchored then handle.Anchored = true end
-    handle.CFrame = head.CFrame * S.accOffsetCF
+    S.accHead = head
+    handle.CFrame = headMountCF(head)
 end
 
-function mountAcc()
-    if S.accState ~= "ready" then return end
-    if not S.accTemplate then
-        S.accState = "idle"
-        return
+local function accMark(node)
+    node:SetAttribute(S.accAttr, true)
+    node:SetAttribute("SleepHat", true)
+    for _, d in ipairs(node:GetDescendants()) do
+        pcall(function() d:SetAttribute(S.accAttr, true) end)
     end
-    if hasAcc() then return end
-    local char = LP.Character or myChar()
-    local head = headPartOf(char)
-    if not char or not head then
-        S.accLast = "нет головы"
-        return
-    end
-    local tpl = S.accTemplate
-    local src = handleFrom(tpl)
-    if not src then S.accState = "failed" S.accFailAt = os.clock() return end
+end
 
+local function tryNative(tpl, hum, char)
+    if not (tpl:IsA("Accessory") or tpl:IsA("Hat")) then return nil end
+    local ok, clone = pcall(function() return tpl:Clone() end)
+    if not ok or not clone then return nil end
+    accMark(clone)
+    for _, d in ipairs(clone:GetDescendants()) do
+        if d:IsA("BasePart") then prepPart(d) end
+    end
+    local okAdd = pcall(function() hum:AddAccessory(clone) end)
+    local h = clone:FindFirstChild("Handle") or clone:FindFirstChildWhichIsA("BasePart", true)
+    if okAdd and h and h:IsDescendantOf(char) then
+        return clone, h
+    end
+    pcall(function() clone:Destroy() end)
+    return nil
+end
+
+local function buildManual(tpl, src, head)
     local node = Instance.new("Model")
     node.Name = "SleepHat"
     node.Archivable = true
-    node:SetAttribute(S.accAttr, true)
+    accMark(node)
 
     local handle = src:Clone()
     handle.Name = "Handle"
-    handle.Archivable = true
-    handle:SetAttribute(S.accAttr, true)
     prepPart(handle)
     handle.Transparency = 0
+    handle:SetAttribute(S.accAttr, true)
     handle.Parent = node
 
     local parts = { handle }
     for _, d in ipairs(tpl:GetDescendants()) do
         if d:IsA("BasePart") and d ~= src then
             local c = d:Clone()
-            c.Archivable = true
-            c:SetAttribute(S.accAttr, true)
             prepPart(c)
+            c:SetAttribute(S.accAttr, true)
             c.Parent = node
             table.insert(parts, c)
         end
@@ -729,25 +737,92 @@ function mountAcc()
         end
     end
 
-    S.accHead = head
-    S.accHandle = handle
-    S.accAtt = hatAttachment(handle)
-    S.accNode = node
-    S.accOffsetCF = accBaseOffset(head)
+    return node, handle
+end
 
-    handle.Anchored = true
-    handle.CFrame = head.CFrame * S.accOffsetCF
-    node.Parent = char
-    if not node.Parent then node.Parent = getFolder() end
-
-    S.accList = accPartsOf(node)
-    for i = 1, #S.accList do
-        local p = S.accList[i]
-        if p:IsA("BasePart") then pcall(function() p.LocalTransparencyModifier = 0 end) end
+function mountAcc()
+    if S.accState ~= "ready" then return end
+    if not S.accTemplate then
+        S.accState = "idle"
+        return
+    end
+    if hasAcc() then return end
+    local char = LP.Character or myChar()
+    local head = headPartOf(char)
+    if not char or not head then
+        S.accLast = "нет головы"
+        return
+    end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if not hum then
+        S.accLast = "нет Humanoid"
+        return
+    end
+    local tpl = S.accTemplate
+    local src = handleFrom(tpl)
+    if not src then
+        S.accState = "failed"
+        S.accFailAt = os.clock()
+        return
     end
 
-    pcall(accAlphaApply, node)
-    S.accLast = "надет"
+    local node, handle, mode = tryNative(tpl, hum, char)
+
+    if not node then
+        local okB, n2, h2 = pcall(buildManual, tpl, src, head)
+        if not okB or not n2 then
+            S.accLast = "сборка не удалась"
+            S.accState = "failed"
+            S.accFailAt = os.clock()
+            return
+        end
+        node, handle, mode = n2, h2, "weld"
+    else
+        mode = "native"
+    end
+
+    S.accHead = head
+    S.accHandle = handle
+    S.accNode = node
+    S.accMode = mode
+    S.accList = accPartsOf(node)
+
+    if mode == "native" then
+        pcall(accAlphaApply, node)
+        S.accLast = "надет (native)"
+        task.delay(0.5, function()
+            if S.accNode ~= node then return end
+            if not handle.Parent or not handle:IsDescendantOf(char) then
+                pcall(function() node:Destroy() end)
+                S.accNode, S.accHandle = nil, nil
+                S.accState = "ready"
+                S.accMountAt = 0
+            end
+        end)
+    else
+        node.Parent = getFolder()
+        handle.Anchored = false
+        handle.CFrame = headMountCF(head)
+        local w = Instance.new("WeldConstraint")
+        w.Part0 = handle
+        w.Part1 = head
+        w.Parent = handle
+        S.accWeld = w
+        pcall(accAlphaApply, node)
+        S.accLast = "надет (weld)"
+        task.delay(0.5, function()
+            if S.accNode ~= node or S.accMode ~= "weld" then return end
+            local d = (handle.Position - head.Position).Magnitude
+            if d > 5 then
+                pcall(function() w:Destroy() end)
+                S.accWeld = nil
+                S.accMode = "cframe"
+                handle.Anchored = true
+                handle.CFrame = headMountCF(head)
+                S.accLast = "надет (cframe)"
+            end
+        end)
+    end
 end
 
 track(RunS.RenderStepped:Connect(function()
@@ -755,31 +830,29 @@ track(RunS.RenderStepped:Connect(function()
     if not hasAcc() then return end
     local h = S.accHandle
     if not h or not h.Parent then return end
-    local head = headPartOf(LP.Character or myChar())
-    if not head then return end
-    if head ~= S.accHead or not S.accOffsetCF then
-        S.accHead = head
-        S.accOffsetCF = accBaseOffset(head)
-    end
-    if not h.Anchored then h.Anchored = true end
-    h.CFrame = head.CFrame * S.accOffsetCF
     for i = 1, #S.accList do
         local p = S.accList[i]
         if p.Parent and p.LocalTransparencyModifier ~= 0 then p.LocalTransparencyModifier = 0 end
     end
+    if S.accMode ~= "cframe" then return end
+    local head = headPartOf(LP.Character or myChar())
+    if not head then return end
+    S.accHead = head
+    h.CFrame = headMountCF(head)
 end))
 
 task.spawn(function()
     while true do
-        task.wait(0.2)
+        task.wait(0.25)
         if S.accCurrent == 0 then continue end
         if not hasAcc() then continue end
         local c = LP.Character or myChar()
         if not c then continue end
-        if S.accNode.Parent ~= c then
-            pcall(function() S.accNode.Parent = c end)
+        local want = (S.accMode == "native") and c or getFolder()
+        if S.accNode.Parent ~= want then
+            pcall(function() S.accNode.Parent = want end)
         end
-        pcall(syncAccPose)
+        if S.accMode == "cframe" then pcall(syncAccPose) end
     end
 end)
 
@@ -2199,8 +2272,7 @@ local function section(text)
     local line = create("Frame", {
         Size = UDim2.new(1, 0, 0, 1),
         Position = UDim2.new(0, 0, 0.5, 0),
-        BackgroundColor3 = Color3.fromRGB(190, 185, 210),
-        BackgroundTransparency = 0.55,
+        BackgroundColor3 = STROKE,
         BorderSizePixel = 0,
     }, f)
 
@@ -2217,7 +2289,7 @@ local function row(text, default, cb, h)
     local r = create("Frame", {
         Size = UDim2.new(1, -2, 0, h or 32),
         BackgroundColor3 = ROW,
-        BackgroundTransparency = 0.45,
+        BackgroundTransparency = 0.14,
         BorderSizePixel = 0,
         ClipsDescendants = true,
         ZIndex = 7,
@@ -2229,7 +2301,7 @@ local function row(text, default, cb, h)
         Size = UDim2.fromScale(0.32, 1),
         Position = UDim2.fromScale(-0.45, 0),
         BackgroundColor3 = Color3.fromRGB(255, 255, 255),
-        BackgroundTransparency = 0.9,
+        BackgroundTransparency = 0.93,
         BorderSizePixel = 0,
     }, r)
 
@@ -2287,13 +2359,13 @@ local function row(text, default, cb, h)
     end)
     btn.MouseButton1Up:Connect(function() tween(sc, { Scale = 1.015 }, 0.15) end)
     btn.MouseEnter:Connect(function()
-        tween(r, { BackgroundColor3 = ROW:Lerp(Color3.new(1, 1, 1), 0.09), BackgroundTransparency = 0.28 }, 0.12)
+        tween(r, { BackgroundColor3 = ROW:Lerp(Color3.new(1, 1, 1), 0.09), BackgroundTransparency = 0 }, 0.12)
         tween(sc, { Scale = 1.012 }, 0.15)
         sheen.Position = UDim2.fromScale(-0.45, 0)
         tween(sheen, { Position = UDim2.fromScale(1.15, 0) }, 0.55, Enum.EasingStyle.Sine)
     end)
     btn.MouseLeave:Connect(function()
-        tween(r, { BackgroundColor3 = ROW, BackgroundTransparency = 0.45 }, 0.14)
+        tween(r, { BackgroundColor3 = ROW, BackgroundTransparency = 0.14 }, 0.14)
         tween(sc, { Scale = 1 }, 0.14)
     end)
 
@@ -2308,7 +2380,7 @@ local function button(text, cb, highlight)
     local r = create("Frame", {
         Size = UDim2.new(1, -2, 0, 27),
         BackgroundColor3 = ROW,
-        BackgroundTransparency = 0.45,
+        BackgroundTransparency = 0.14,
         BorderSizePixel = 0,
         ClipsDescendants = true,
         ZIndex = 7,
@@ -2344,11 +2416,11 @@ local function button(text, cb, highlight)
     end)
     btn.MouseButton1Up:Connect(function() tween(sc, { Scale = 1.015 }, 0.15) end)
     btn.MouseEnter:Connect(function()
-        tween(r, { BackgroundColor3 = ROW:Lerp(Color3.new(1, 1, 1), 0.09), BackgroundTransparency = 0.28 }, 0.12)
+        tween(r, { BackgroundColor3 = ROW:Lerp(Color3.new(1, 1, 1), 0.09), BackgroundTransparency = 0 }, 0.12)
         tween(sc, { Scale = 1.012 }, 0.15)
     end)
     btn.MouseLeave:Connect(function()
-        tween(r, { BackgroundColor3 = ROW, BackgroundTransparency = 0.45 }, 0.14)
+        tween(r, { BackgroundColor3 = ROW, BackgroundTransparency = 0.14 }, 0.14)
         tween(sc, { Scale = 1 }, 0.14)
     end)
     return l
@@ -2357,7 +2429,7 @@ end
 local function chip(parent, text, cb)
     local b = create("TextButton", {
         BackgroundColor3 = ROW,
-        BackgroundTransparency = 0.42,
+        BackgroundTransparency = 0.06,
         BorderSizePixel = 0,
         AutoButtonColor = false,
         ClipsDescendants = true,
@@ -2377,11 +2449,11 @@ local function chip(parent, text, cb)
     b.MouseButton1Down:Connect(function() tween(sc, { Scale = 0.95 }, 0.07) end)
     b.MouseButton1Up:Connect(function() tween(sc, { Scale = 1.04 }, 0.13) end)
     b.MouseEnter:Connect(function()
-        tween(b, { BackgroundColor3 = ROW:Lerp(Color3.new(1, 1, 1), 0.1), BackgroundTransparency = 0.28 }, 0.12)
+        tween(b, { BackgroundColor3 = ROW:Lerp(Color3.new(1, 1, 1), 0.1), BackgroundTransparency = 0 }, 0.12)
         tween(sc, { Scale = 1.04 }, 0.13)
     end)
     b.MouseLeave:Connect(function()
-        tween(b, { BackgroundColor3 = ROW, BackgroundTransparency = 0.42 }, 0.13)
+        tween(b, { BackgroundColor3 = ROW, BackgroundTransparency = 0.06 }, 0.13)
         tween(sc, { Scale = 1 }, 0.13)
     end)
     return b
@@ -2403,7 +2475,7 @@ local function slider(text, min, max, default, cb, step, fmt)
     local r = create("Frame", {
         Size = UDim2.new(1, -2, 0, 38),
         BackgroundColor3 = ROW,
-        BackgroundTransparency = 0.45,
+        BackgroundTransparency = 0.14,
         BorderSizePixel = 0,
         ZIndex = 7,
     }, S.panel)
@@ -2493,125 +2565,6 @@ local function slider(text, min, max, default, cb, step, fmt)
     end
 end
 
-local function textbox(text, default, cb)
-    local r = create("Frame", {
-        Size = UDim2.new(1, -2, 0, 44),
-        BackgroundColor3 = ROW,
-        BackgroundTransparency = 0.45,
-        BorderSizePixel = 0,
-        ZIndex = 7,
-    }, S.panel)
-    corner(r, 9)
-
-    create("TextLabel", {
-        Size = UDim2.new(1, -18, 0, 12),
-        Position = UDim2.fromOffset(11, 5),
-        BackgroundTransparency = 1,
-        Font = Enum.Font.GothamSemibold,
-        TextSize = 9,
-        TextColor3 = SUB,
-        TextXAlignment = Enum.TextXAlignment.Left,
-        Text = text,
-    }, r)
-
-    local box = create("TextBox", {
-        Size = UDim2.new(1, -22, 0, 19),
-        Position = UDim2.fromOffset(11, 19),
-        BackgroundColor3 = BG,
-        BackgroundTransparency = 0.15,
-        BorderSizePixel = 0,
-        Font = Enum.Font.Gotham,
-        TextSize = 10,
-        TextColor3 = TEXT,
-        TextXAlignment = Enum.TextXAlignment.Left,
-        PlaceholderText = "id или rbxasset://...",
-        PlaceholderColor3 = SUB,
-        Text = default or "",
-        ClearTextOnFocus = false,
-    }, r)
-    corner(box, 6)
-    local bs = Instance.new("UIStroke", box)
-    bs.Color = STROKE
-    bs.Thickness = 1
-    bs.Transparency = 0.35
-
-    box.Focused:Connect(function() tween(bs, { Color = ACCENT, Transparency = 0 }, 0.12) end)
-    box.FocusLost:Connect(function()
-        tween(bs, { Color = STROKE, Transparency = 0.35 }, 0.14)
-        task.spawn(withSave(function() pcall(cb, box.Text) end))
-    end)
-    return box
-end
-
-local function setBg(on)
-    S.bgOn = on
-    if S.bgWrap then S.bgWrap.Visible = on end
-    if S.shell then S.shell.BackgroundTransparency = on and 1 or 0.04 end
-end
-
-local function resolveImage(id)
-    local ok, objs = pcall(function() return game:GetObjects("rbxassetid://" .. id) end)
-    if not ok or not objs then return nil end
-    for _, o in ipairs(objs) do
-        if o:IsA("Decal") and o.Texture ~= "" then return o.Texture end
-        if (o:IsA("ImageLabel") or o:IsA("ImageButton")) and o.Image ~= "" then return o.Image end
-        for _, d in ipairs(o:GetDescendants()) do
-            if d:IsA("Decal") and d.Texture ~= "" then return d.Texture end
-            if (d:IsA("ImageLabel") or d:IsA("ImageButton")) and d.Image ~= "" then return d.Image end
-        end
-    end
-    return nil
-end
-
-local function applyBgImage(txt)
-    txt = (txt or ""):gsub("%s", "")
-    S.bgImage = txt
-    local img = S.bgImg
-    if not img then return end
-
-    if txt == "" then
-        img.Visible = false
-        img.Image = ""
-        return
-    end
-    img.Visible = true
-    img.ImageTransparency = 0.2
-
-    local id = txt:match("^(%d+)$") or txt:match("rbxassetid://(%d+)") or txt:match("id=(%d+)")
-    if not id then
-        img.Image = txt
-        return
-    end
-
-    img.Image = "rbxthumb://type=Asset&id=" .. id .. "&w=768&h=768"
-
-    task.spawn(function()
-        local ids = { id }
-        for _, f in ipairs(BG_IMAGE_FALLBACKS) do
-            if f ~= id then table.insert(ids, f) end
-        end
-
-        for _, cand in ipairs(ids) do
-            if not img.Parent then return end
-            local real = resolveImage(cand)
-            if real then
-                img.Image = real
-                pcall(function() game:GetService("ContentProvider"):PreloadAsync({ img }) end)
-                return
-            end
-        end
-
-        for _, cand in ipairs(ids) do
-            if not img.Parent then return end
-            img.Image = "rbxassetid://" .. cand
-            for _ = 1, 6 do
-                task.wait(0.5)
-                if not img.Parent or img.IsLoaded then return end
-            end
-        end
-    end)
-end
-
 local function setOpen(force)
     if not S.shell then return end
     if force ~= nil then
@@ -2648,7 +2601,7 @@ local function setTab(id)
             local sc = b:FindFirstChildOfClass("UIScale")
             if sc then tween(sc, { Scale = 1.06 }, 0.2, Enum.EasingStyle.Back) end
         else
-            tween(b, { BackgroundColor3 = ROW, TextColor3 = Color3.fromRGB(210, 205, 220), BackgroundTransparency = 0.4 }, 0.13)
+            tween(b, { BackgroundColor3 = ROW, TextColor3 = Color3.fromRGB(210, 205, 220), BackgroundTransparency = 0.08 }, 0.13)
             local sc = b:FindFirstChildOfClass("UIScale")
             if sc then tween(sc, { Scale = 1 }, 0.16) end
         end
@@ -2810,34 +2763,34 @@ local function hudLoop()
     end
 end
 
-local function spawnPetals(wrap)
-    S.bgPetals = {}
-    for _ = 1, 8 do
+local function spawnPetals(parent)
+    S.petals = {}
+    for _ = 1, 7 do
         local p = create("Frame", {
-            Size = UDim2.fromOffset(5, 5),
+            Size = UDim2.fromOffset(4, 4),
             Position = UDim2.fromScale(math.random(), math.random()),
             BackgroundColor3 = PINK,
-            BackgroundTransparency = 0.62,
+            BackgroundTransparency = 0.6,
             BorderSizePixel = 0,
-            ZIndex = 4,
-        }, wrap)
+            ZIndex = 3,
+        }, parent)
         corner(p, 3)
         p.Rotation = math.random(0, 360)
-        table.insert(S.bgPetals, p)
+        table.insert(S.petals, p)
         task.spawn(function()
             while p.Parent do
-                local dur = math.random(55, 115) / 10
+                local dur = math.random(60, 120) / 10
                 tween(p, {
                     Position = UDim2.fromScale(
-                        math.clamp(p.Position.X.Scale + (math.random() - 0.5) * 0.35, 0, 1),
-                        -0.12
+                        math.clamp(p.Position.X.Scale + (math.random() - 0.5) * 0.3, 0, 1),
+                        -0.1
                     ),
-                    Rotation = p.Rotation + math.random(-160, 160),
+                    Rotation = p.Rotation + math.random(-140, 140),
                 }, dur, Enum.EasingStyle.Linear)
                 task.wait(dur)
                 if p.Parent then
-                    p.Position = UDim2.fromScale(math.random(), 1.12)
-                    p.BackgroundTransparency = 0.62
+                    p.Position = UDim2.fromScale(math.random(), 1.1)
+                    p.BackgroundTransparency = 0.6
                 end
             end
         end)
@@ -2861,7 +2814,7 @@ local function build()
         Position = UDim2.new(0.5, -W_SHELL / 2, 0.5, -H_SHELL / 2),
         Size = UDim2.fromOffset(W_SHELL, H_SHELL),
         BackgroundColor3 = BG,
-        BackgroundTransparency = 1,
+        BackgroundTransparency = 0.04,
         BorderSizePixel = 0,
         ClipsDescendants = true,
         Visible = false,
@@ -2870,6 +2823,25 @@ local function build()
     corner(shell, 12)
     S.shell = shell
     S.shellScale = Instance.new("UIScale", shell)
+
+    local bgGrad = Instance.new("UIGradient")
+    bgGrad.Rotation = 120
+    bgGrad.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(22, 18, 34)),
+        ColorSequenceKeypoint.new(0.55, Color3.fromRGB(15, 14, 23)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(24, 16, 32)),
+    })
+    bgGrad.Parent = shell
+
+    local fx = create("Frame", {
+        Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ClipsDescendants = true,
+        ZIndex = 2,
+    }, shell)
+    S.fxLayer = fx
+    spawnPetals(fx)
 
     local st, stg = gradientStroke(shell, ACCENT, Color3.fromRGB(220, 140, 200), 1.1)
     st.Transparency = 0.7
@@ -2880,69 +2852,6 @@ local function build()
             tween(stg, { Offset = Vector2.new(dir * 0.35, 0) }, 2.6, Enum.EasingStyle.Sine)
             task.wait(2.7)
             dir = -dir
-        end
-    end)
-
-    local bgWrap = create("Frame", {
-        Size = UDim2.fromScale(1, 1),
-        BackgroundColor3 = Color3.fromRGB(12, 10, 20),
-        BorderSizePixel = 0,
-        ClipsDescendants = true,
-        ZIndex = 1,
-    }, shell)
-    S.bgWrap = bgWrap
-    S.bgOn = true
-
-    local bgImg = create("ImageLabel", {
-        Size = UDim2.fromScale(1.3, 1.3),
-        Position = UDim2.fromScale(-0.15, -0.15),
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        ScaleType = Enum.ScaleType.Crop,
-        ImageTransparency = 0.2,
-        ZIndex = 2,
-    }, bgWrap)
-    S.bgImg = bgImg
-    pcall(applyBgImage, S.bgImage)
-
-    local tint = create("Frame", {
-        Size = UDim2.fromScale(1, 1),
-        BackgroundColor3 = Color3.fromRGB(26, 16, 42),
-        BackgroundTransparency = 0.5,
-        BorderSizePixel = 0,
-        ZIndex = 3,
-    }, bgWrap)
-
-    spawnPetals(bgWrap)
-
-    local dim = create("Frame", {
-        Size = UDim2.fromScale(1, 1),
-        BackgroundColor3 = Color3.fromRGB(10, 8, 16),
-        BackgroundTransparency = 0.45,
-        BorderSizePixel = 0,
-        ZIndex = 5,
-    }, bgWrap)
-
-    local grad = Instance.new("UIGradient")
-    grad.Rotation = 90
-    grad.Transparency = NumberSequence.new({
-        NumberSequenceKeypoint.new(0, 0.15),
-        NumberSequenceKeypoint.new(0.5, 0.6),
-        NumberSequenceKeypoint.new(1, 0.3),
-    })
-    grad.Parent = dim
-
-    task.spawn(function()
-        local t = 0
-        while bgWrap.Parent do
-            local dt = task.wait(0.05)
-            if S.bgOn and bgImg.Visible then
-                t = t + dt * (S.bgSpeed or 1)
-                bgImg.Position = UDim2.fromScale(
-                    -0.15 + math.sin(t * 0.2) * 0.022,
-                    -0.15 + math.cos(t * 0.15) * 0.022
-                )
-            end
         end
     end)
 
@@ -2989,7 +2898,7 @@ local function build()
         Size = UDim2.fromOffset(26, 26),
         Position = UDim2.new(1, -36, 0, 9),
         BackgroundColor3 = ROW,
-        BackgroundTransparency = 0.35,
+        BackgroundTransparency = 0.1,
         Text = "×",
         TextColor3 = TEXT,
         TextSize = 16,
@@ -3005,7 +2914,7 @@ local function build()
         tween(csc, { Scale = 1.1 }, 0.14)
     end)
     close.MouseLeave:Connect(function()
-        tween(close, { BackgroundColor3 = ROW, BackgroundTransparency = 0.35 }, 0.12)
+        tween(close, { BackgroundColor3 = ROW, BackgroundTransparency = 0.1 }, 0.12)
         tween(csc, { Scale = 1 }, 0.14)
     end)
 
@@ -3025,7 +2934,7 @@ local function build()
     create("Frame", {
         Position = UDim2.fromOffset(8, 76),
         Size = UDim2.new(1, -16, 0, 1),
-        BackgroundColor3 = Color3.fromRGB(200, 195, 220),
+        BackgroundColor3 = Color3.fromRGB(130, 125, 150),
         BackgroundTransparency = 0.55,
         BorderSizePixel = 0,
         ZIndex = 7,
@@ -3036,7 +2945,7 @@ local function build()
         Size = UDim2.new(1, -18, 0, 16),
         BackgroundTransparency = 1,
         Text = "ВНЕШНОСТЬ",
-        TextColor3 = Color3.fromRGB(210, 205, 225),
+        TextColor3 = Color3.fromRGB(200, 195, 215),
         TextSize = 10,
         Font = Enum.Font.GothamBold,
         TextXAlignment = Enum.TextXAlignment.Left,
@@ -3049,7 +2958,7 @@ local function build()
             Size = UDim2.new(1 / #TABS, -3, 1, 0),
             LayoutOrder = i,
             BackgroundColor3 = ROW,
-            BackgroundTransparency = 0.4,
+            BackgroundTransparency = 0.08,
             Text = t.label,
             TextColor3 = Color3.fromRGB(210, 205, 220),
             TextSize = 9,
@@ -3063,13 +2972,13 @@ local function build()
         b.MouseButton1Click:Connect(function() setTab(t.id) end)
         b.MouseEnter:Connect(function()
             if S.activeTab ~= t.id then
-                tween(b, { BackgroundColor3 = ROW:Lerp(Color3.new(1, 1, 1), 0.1), BackgroundTransparency = 0.25 }, 0.12)
+                tween(b, { BackgroundColor3 = ROW:Lerp(Color3.new(1, 1, 1), 0.1), BackgroundTransparency = 0 }, 0.12)
             end
             tween(bsc, { Scale = 1.06 }, 0.13)
         end)
         b.MouseLeave:Connect(function()
             if S.activeTab ~= t.id then
-                tween(b, { BackgroundColor3 = ROW, BackgroundTransparency = 0.4 }, 0.13)
+                tween(b, { BackgroundColor3 = ROW, BackgroundTransparency = 0.08 }, 0.13)
                 tween(bsc, { Scale = 1 }, 0.13)
             end
         end)
@@ -3171,6 +3080,15 @@ local function build()
         Text = "шляпа: не надета",
         ZIndex = 7,
     }, S.pages.head)
+
+    button("Перевесить аксессуар", function()
+        if S.accCurrent ~= 0 then
+            reAcc()
+            status("перевешиваю")
+        else
+            status("аксессуар не выбран", WARN)
+        end
+    end)
 
     S.visOffset = slider("Смещение", -0.6, 1.2, S.accOffsetY, function(v)
         S.accOffsetY = v
@@ -3369,13 +3287,6 @@ local function build()
         if v then healNow() end
         if v then status("здоровье зафиксировано") else status("здоровье свободно") end
     end, 28)
-    section("ФОН")
-    S.visBgSpeed = slider("Скорость фона", 0, 3, S.bgSpeed, function(v)
-        S.bgSpeed = v
-    end, 0.1, function(v) return string.format("%.1f", v) end)
-    textbox("Картинка фона (id)", S.bgImage, function(t)
-        applyBgImage(t)
-    end)
     section("СОХРАНЕНИЕ")
     button("Сохранить настройки", function()
         if saveNow() then
@@ -3448,7 +3359,7 @@ task.spawn(function()
         task.wait(0.5)
         if not S.accInfo then continue end
         if not hasAcc() then
-            S.accInfo.Text = "шляпа: не надета"
+            S.accInfo.Text = "шляпа: не надета · " .. tostring(S.accLast)
             S.accInfo.TextColor3 = SUB
             continue
         end
@@ -3460,7 +3371,7 @@ task.spawn(function()
             continue
         end
         local d = (h.Position - head.Position).Magnitude
-        S.accInfo.Text = string.format("шляпа: %.2f от головы", d)
+        S.accInfo.Text = string.format("%s · %s · %.1f", tostring(S.accMode), head.Name, d)
         if d < 2 then
             S.accInfo.TextColor3 = OKC
         elseif d > 8 then
@@ -3520,11 +3431,6 @@ local function applyCfg()
         S.visFov(c.fov)
         pcall(applyFov)
     end
-    if S.visBgSpeed and type(c.bgSpeed) == "number" then
-        S.bgSpeed = c.bgSpeed
-        S.visBgSpeed(c.bgSpeed)
-    end
-    if type(c.bgImage) == "string" then pcall(applyBgImage, c.bgImage) end
 
     if type(c.headless) == "boolean" and S.setHeadless then pcall(S.setHeadless, c.headless) end
     if type(c.korblox) == "boolean" and S.setKorR then pcall(S.setKorR, c.korblox) end
@@ -3555,8 +3461,6 @@ local function applyCfg()
         S.hudPos = Vector2.new(c.hudX, c.hudY)
         if S.hudFrame then S.hudFrame.Position = UDim2.fromOffset(c.hudX, c.hudY) end
     end
-
-    setBg(true)
 
     if type(c.third) == "boolean" and c.third and S.setThird then pcall(S.setThird, true) end
 end
