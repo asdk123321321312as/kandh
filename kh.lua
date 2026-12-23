@@ -98,7 +98,7 @@ local S = {
     accCurrent = 0, accOffsetY = 0, accAttr = "SleepHatPart", accLast = "не запускалось",
     accTemplate = nil, accState = "idle", accMountAt = 0, accFailAt = 0, accCache = {},
     accAlpha = 0, accGen = 0, accNode = nil, accHead = nil, accHandle = nil, accAtt = nil,
-    accOffsetCF = nil, accInfo = nil, accList = {}, accMode = nil, accWeld = nil,
+    accOffsetCF = nil, accInfo = nil, accList = {}, accMode = nil, accWeld = nil, nativeFails = 0,
     weldMode = false,
     hidingNow = false, origT = "SleepOrigT", partsFolder = nil,
 
@@ -667,7 +667,23 @@ local function accMark(node)
     end
 end
 
-local function tryNative(tpl, hum, char)
+local function weldedTo(handle, head)
+    if not handle or not head then return false end
+    for _, d in ipairs(handle:GetChildren()) do
+        if d:IsA("JointInstance") or d:IsA("WeldConstraint") then
+            if d.Part0 == head or d.Part1 == head then return true end
+        end
+    end
+    for _, d in ipairs(head:GetChildren()) do
+        if d:IsA("JointInstance") or d:IsA("WeldConstraint") then
+            if d.Part0 == handle or d.Part1 == handle then return true end
+        end
+    end
+    return false
+end
+
+local function tryNative(tpl, hum, char, head)
+    if S.nativeFails >= 2 then return nil end
     if not (tpl:IsA("Accessory") or tpl:IsA("Hat")) then return nil end
     local ok, clone = pcall(function() return tpl:Clone() end)
     if not ok or not clone then return nil end
@@ -675,12 +691,17 @@ local function tryNative(tpl, hum, char)
     for _, d in ipairs(clone:GetDescendants()) do
         if d:IsA("BasePart") then prepPart(d) end
     end
+    pcall(function() clone:PivotTo(headMountCF(head)) end)
     local okAdd = pcall(function() hum:AddAccessory(clone) end)
     local h = clone:FindFirstChild("Handle") or clone:FindFirstChildWhichIsA("BasePart", true)
-    if okAdd and h and h:IsDescendantOf(char) then
-        return clone, h
+    if okAdd and h and h:IsDescendantOf(char) and weldedTo(h, head) then
+        local d = (h.Position - head.Position).Magnitude
+        if d < 4 then
+            return clone, h
+        end
     end
     pcall(function() clone:Destroy() end)
+    S.nativeFails = S.nativeFails + 1
     return nil
 end
 
@@ -766,7 +787,7 @@ function mountAcc()
         return
     end
 
-    local node, handle, mode = tryNative(tpl, hum, char)
+    local node, handle, mode = tryNative(tpl, hum, char, head)
 
     if not node then
         local okB, n2, h2 = pcall(buildManual, tpl, src, head)
@@ -792,9 +813,12 @@ function mountAcc()
         S.accLast = "надет (native)"
         task.delay(0.5, function()
             if S.accNode ~= node then return end
-            if not handle.Parent or not handle:IsDescendantOf(char) then
+            local d = (handle.Position - head.Position).Magnitude
+            if not handle.Parent or not handle:IsDescendantOf(char) or d > 4 then
                 pcall(function() node:Destroy() end)
-                S.accNode, S.accHandle = nil, nil
+                S.accNode, S.accHandle, S.accMode = nil, nil, nil
+                table.clear(S.accList)
+                S.nativeFails = S.nativeFails + 1
                 S.accState = "ready"
                 S.accMountAt = 0
             end
@@ -810,10 +834,10 @@ function mountAcc()
         S.accWeld = w
         pcall(accAlphaApply, node)
         S.accLast = "надет (weld)"
-        task.delay(0.5, function()
+        task.delay(0.45, function()
             if S.accNode ~= node or S.accMode ~= "weld" then return end
             local d = (handle.Position - head.Position).Magnitude
-            if d > 5 then
+            if d > 4 then
                 pcall(function() w:Destroy() end)
                 S.accWeld = nil
                 S.accMode = "cframe"
@@ -859,6 +883,7 @@ end)
 local function setAcc(id)
     S.accGen = (S.accGen or 0) + 1
     S.accCurrent = id
+    S.nativeFails = 0
     pcall(clearAcc)
     S.accTemplate = nil
     S.accMountAt = 0
