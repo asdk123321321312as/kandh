@@ -92,8 +92,8 @@ local OKC     = Color3.fromRGB(120, 220, 160)
 local WARN    = Color3.fromRGB(240, 200, 90)
 local BAD     = Color3.fromRGB(235, 95, 95)
 
-local BG_IMAGE = "117438939102145"
-local BG_IMAGE_FALLBACK = "108454870100959"
+local BG_IMAGE = "86830395998193"
+local BG_IMAGE_FALLBACKS = { "117438939102145", "108454870100959" }
 
 local CONFIG = { korbloxRight = false, headless = false, force = false, infJump = false, jumpLimit = -1, noclip = false }
 
@@ -2153,7 +2153,7 @@ local function ripple(parent)
         BackgroundColor3 = ACCENT,
         BackgroundTransparency = 0.55,
         BorderSizePixel = 0,
-        ZIndex = 6,
+        ZIndex = 20,
     }, parent)
     corner(r, 999)
     tween(r, {
@@ -2182,6 +2182,7 @@ local function section(text)
     local f = create("Frame", {
         Size = UDim2.new(1, -2, 0, 14),
         BackgroundTransparency = 1,
+        ZIndex = 7,
     }, S.panel)
 
     local l = create("TextLabel", {
@@ -2198,7 +2199,8 @@ local function section(text)
     local line = create("Frame", {
         Size = UDim2.new(1, 0, 0, 1),
         Position = UDim2.new(0, 0, 0.5, 0),
-        BackgroundColor3 = STROKE,
+        BackgroundColor3 = Color3.fromRGB(190, 185, 210),
+        BackgroundTransparency = 0.55,
         BorderSizePixel = 0,
     }, f)
 
@@ -2215,9 +2217,10 @@ local function row(text, default, cb, h)
     local r = create("Frame", {
         Size = UDim2.new(1, -2, 0, h or 32),
         BackgroundColor3 = ROW,
-        BackgroundTransparency = 0.14,
+        BackgroundTransparency = 0.45,
         BorderSizePixel = 0,
         ClipsDescendants = true,
+        ZIndex = 7,
     }, S.panel)
     corner(r, 9)
     local sc = Instance.new("UIScale", r)
@@ -2226,7 +2229,7 @@ local function row(text, default, cb, h)
         Size = UDim2.fromScale(0.32, 1),
         Position = UDim2.fromScale(-0.45, 0),
         BackgroundColor3 = Color3.fromRGB(255, 255, 255),
-        BackgroundTransparency = 0.93,
+        BackgroundTransparency = 0.9,
         BorderSizePixel = 0,
     }, r)
 
@@ -2284,13 +2287,13 @@ local function row(text, default, cb, h)
     end)
     btn.MouseButton1Up:Connect(function() tween(sc, { Scale = 1.015 }, 0.15) end)
     btn.MouseEnter:Connect(function()
-        tween(r, { BackgroundColor3 = ROW:Lerp(Color3.new(1, 1, 1), 0.09), BackgroundTransparency = 0 }, 0.12)
+        tween(r, { BackgroundColor3 = ROW:Lerp(Color3.new(1, 1, 1), 0.09), BackgroundTransparency = 0.28 }, 0.12)
         tween(sc, { Scale = 1.012 }, 0.15)
         sheen.Position = UDim2.fromScale(-0.45, 0)
         tween(sheen, { Position = UDim2.fromScale(1.15, 0) }, 0.55, Enum.EasingStyle.Sine)
     end)
     btn.MouseLeave:Connect(function()
-        tween(r, { BackgroundColor3 = ROW, BackgroundTransparency = 0.14 }, 0.14)
+        tween(r, { BackgroundColor3 = ROW, BackgroundTransparency = 0.45 }, 0.14)
         tween(sc, { Scale = 1 }, 0.14)
     end)
 
@@ -2305,9 +2308,10 @@ local function button(text, cb, highlight)
     local r = create("Frame", {
         Size = UDim2.new(1, -2, 0, 27),
         BackgroundColor3 = ROW,
-        BackgroundTransparency = 0.14,
+        BackgroundTransparency = 0.45,
         BorderSizePixel = 0,
         ClipsDescendants = true,
+        ZIndex = 7,
     }, S.panel)
     corner(r, 9)
     local sc = Instance.new("UIScale", r)
@@ -2340,11 +2344,11 @@ local function button(text, cb, highlight)
     end)
     btn.MouseButton1Up:Connect(function() tween(sc, { Scale = 1.015 }, 0.15) end)
     btn.MouseEnter:Connect(function()
-        tween(r, { BackgroundColor3 = ROW:Lerp(Color3.new(1, 1, 1), 0.09), BackgroundTransparency = 0 }, 0.12)
+        tween(r, { BackgroundColor3 = ROW:Lerp(Color3.new(1, 1, 1), 0.09), BackgroundTransparency = 0.28 }, 0.12)
         tween(sc, { Scale = 1.012 }, 0.15)
     end)
     btn.MouseLeave:Connect(function()
-        tween(r, { BackgroundColor3 = ROW, BackgroundTransparency = 0.14 }, 0.14)
+        tween(r, { BackgroundColor3 = ROW, BackgroundTransparency = 0.45 }, 0.14)
         tween(sc, { Scale = 1 }, 0.14)
     end)
     return l
@@ -2353,7 +2357,7 @@ end
 local function chip(parent, text, cb)
     local b = create("TextButton", {
         BackgroundColor3 = ROW,
-        BackgroundTransparency = 0.06,
+        BackgroundTransparency = 0.42,
         BorderSizePixel = 0,
         AutoButtonColor = false,
         ClipsDescendants = true,
@@ -2361,6 +2365,7 @@ local function chip(parent, text, cb)
         TextSize = 10,
         TextColor3 = TEXT,
         Text = text,
+        ZIndex = 7,
     }, parent)
     corner(b, 7)
     local sc = Instance.new("UIScale", b)
@@ -2372,11 +2377,11 @@ local function chip(parent, text, cb)
     b.MouseButton1Down:Connect(function() tween(sc, { Scale = 0.95 }, 0.07) end)
     b.MouseButton1Up:Connect(function() tween(sc, { Scale = 1.04 }, 0.13) end)
     b.MouseEnter:Connect(function()
-        tween(b, { BackgroundColor3 = ROW:Lerp(Color3.new(1, 1, 1), 0.1), BackgroundTransparency = 0 }, 0.12)
+        tween(b, { BackgroundColor3 = ROW:Lerp(Color3.new(1, 1, 1), 0.1), BackgroundTransparency = 0.28 }, 0.12)
         tween(sc, { Scale = 1.04 }, 0.13)
     end)
     b.MouseLeave:Connect(function()
-        tween(b, { BackgroundColor3 = ROW, BackgroundTransparency = 0.06 }, 0.13)
+        tween(b, { BackgroundColor3 = ROW, BackgroundTransparency = 0.42 }, 0.13)
         tween(sc, { Scale = 1 }, 0.13)
     end)
     return b
@@ -2386,6 +2391,7 @@ local function chipGrid(rows, cols)
     local f = create("Frame", {
         Size = UDim2.new(1, -2, 0, rows * 26),
         BackgroundTransparency = 1,
+        ZIndex = 7,
     }, S.panel)
     local g = Instance.new("UIGridLayout", f)
     g.CellSize = UDim2.new(1 / cols, -3, 0, 22)
@@ -2397,8 +2403,9 @@ local function slider(text, min, max, default, cb, step, fmt)
     local r = create("Frame", {
         Size = UDim2.new(1, -2, 0, 38),
         BackgroundColor3 = ROW,
-        BackgroundTransparency = 0.14,
+        BackgroundTransparency = 0.45,
         BorderSizePixel = 0,
+        ZIndex = 7,
     }, S.panel)
     corner(r, 9)
 
@@ -2490,8 +2497,9 @@ local function textbox(text, default, cb)
     local r = create("Frame", {
         Size = UDim2.new(1, -2, 0, 44),
         BackgroundColor3 = ROW,
-        BackgroundTransparency = 0.14,
+        BackgroundTransparency = 0.45,
         BorderSizePixel = 0,
+        ZIndex = 7,
     }, S.panel)
     corner(r, 9)
 
@@ -2510,6 +2518,7 @@ local function textbox(text, default, cb)
         Size = UDim2.new(1, -22, 0, 19),
         Position = UDim2.fromOffset(11, 19),
         BackgroundColor3 = BG,
+        BackgroundTransparency = 0.15,
         BorderSizePixel = 0,
         Font = Enum.Font.Gotham,
         TextSize = 10,
@@ -2537,6 +2546,7 @@ end
 local function setBg(on)
     S.bgOn = on
     if S.bgWrap then S.bgWrap.Visible = on end
+    if S.shell then S.shell.BackgroundTransparency = on and 1 or 0.04 end
 end
 
 local function resolveImage(id)
@@ -2565,7 +2575,7 @@ local function applyBgImage(txt)
         return
     end
     img.Visible = true
-    img.ImageTransparency = 0.35
+    img.ImageTransparency = 0.2
 
     local id = txt:match("^(%d+)$") or txt:match("rbxassetid://(%d+)") or txt:match("id=(%d+)")
     if not id then
@@ -2576,24 +2586,27 @@ local function applyBgImage(txt)
     img.Image = "rbxthumb://type=Asset&id=" .. id .. "&w=768&h=768"
 
     task.spawn(function()
-        local real = resolveImage(id)
-        if not real and BG_IMAGE_FALLBACK ~= "" and BG_IMAGE_FALLBACK ~= id then
-            real = resolveImage(BG_IMAGE_FALLBACK)
+        local ids = { id }
+        for _, f in ipairs(BG_IMAGE_FALLBACKS) do
+            if f ~= id then table.insert(ids, f) end
         end
-        if real and img.Parent then
-            img.Image = real
-            pcall(function() game:GetService("ContentProvider"):PreloadAsync({ img }) end)
-            return
+
+        for _, cand in ipairs(ids) do
+            if not img.Parent then return end
+            local real = resolveImage(cand)
+            if real then
+                img.Image = real
+                pcall(function() game:GetService("ContentProvider"):PreloadAsync({ img }) end)
+                return
+            end
         end
-        for _ = 1, 4 do
-            if not img.Parent or img.IsLoaded then return end
-            task.wait(1.2)
-        end
-        if img.Parent and not img.IsLoaded then
-            img.Image = "rbxassetid://" .. id
-            task.wait(1.5)
-            if img.Parent and not img.IsLoaded and BG_IMAGE_FALLBACK ~= "" then
-                img.Image = "rbxassetid://" .. BG_IMAGE_FALLBACK
+
+        for _, cand in ipairs(ids) do
+            if not img.Parent then return end
+            img.Image = "rbxassetid://" .. cand
+            for _ = 1, 6 do
+                task.wait(0.5)
+                if not img.Parent or img.IsLoaded then return end
             end
         end
     end)
@@ -2608,12 +2621,11 @@ local function setOpen(force)
     end
     if S.open then
         S.shell.Visible = true
-        S.shell.BackgroundTransparency = 1
-        if S.shellScale then S.shellScale.Scale = 0.9 end
-        tween(S.shell, { BackgroundTransparency = 0.06 }, 0.2)
-        if S.shellScale then tween(S.shellScale, { Scale = 1 }, 0.32, Enum.EasingStyle.Back) end
+        if S.shellScale then
+            S.shellScale.Scale = 0.9
+            tween(S.shellScale, { Scale = 1 }, 0.32, Enum.EasingStyle.Back)
+        end
     else
-        tween(S.shell, { BackgroundTransparency = 1 }, 0.13, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
         if S.shellScale then tween(S.shellScale, { Scale = 0.94 }, 0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.In) end
         task.delay(0.16, function() if not S.open and S.shell then S.shell.Visible = false end end)
     end
@@ -2626,8 +2638,6 @@ local function setTab(id)
             p.Visible = true
             p.Position = UDim2.fromOffset(8, 108)
             tween(p, { Position = UDim2.fromOffset(8, 102) }, 0.18)
-            local st = p:FindFirstChildOfClass("UIStroke")
-            if st then st.Transparency = 0.75 end
         else
             p.Visible = false
         end
@@ -2638,7 +2648,7 @@ local function setTab(id)
             local sc = b:FindFirstChildOfClass("UIScale")
             if sc then tween(sc, { Scale = 1.06 }, 0.2, Enum.EasingStyle.Back) end
         else
-            tween(b, { BackgroundColor3 = ROW, TextColor3 = Color3.fromRGB(210, 205, 220), BackgroundTransparency = 0.1 }, 0.13)
+            tween(b, { BackgroundColor3 = ROW, TextColor3 = Color3.fromRGB(210, 205, 220), BackgroundTransparency = 0.4 }, 0.13)
             local sc = b:FindFirstChildOfClass("UIScale")
             if sc then tween(sc, { Scale = 1 }, 0.16) end
         end
@@ -2809,7 +2819,7 @@ local function spawnPetals(wrap)
             BackgroundColor3 = PINK,
             BackgroundTransparency = 0.62,
             BorderSizePixel = 0,
-            ZIndex = 2,
+            ZIndex = 4,
         }, wrap)
         corner(p, 3)
         p.Rotation = math.random(0, 360)
@@ -2851,10 +2861,11 @@ local function build()
         Position = UDim2.new(0.5, -W_SHELL / 2, 0.5, -H_SHELL / 2),
         Size = UDim2.fromOffset(W_SHELL, H_SHELL),
         BackgroundColor3 = BG,
-        BackgroundTransparency = 0.06,
+        BackgroundTransparency = 1,
         BorderSizePixel = 0,
         ClipsDescendants = true,
         Visible = false,
+        ZIndex = 1,
     }, S.gui)
     corner(shell, 12)
     S.shell = shell
@@ -2877,7 +2888,7 @@ local function build()
         BackgroundColor3 = Color3.fromRGB(12, 10, 20),
         BorderSizePixel = 0,
         ClipsDescendants = true,
-        ZIndex = 0,
+        ZIndex = 1,
     }, shell)
     S.bgWrap = bgWrap
     S.bgOn = true
@@ -2888,8 +2899,8 @@ local function build()
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
         ScaleType = Enum.ScaleType.Crop,
-        ImageTransparency = 0.35,
-        ZIndex = 1,
+        ImageTransparency = 0.2,
+        ZIndex = 2,
     }, bgWrap)
     S.bgImg = bgImg
     pcall(applyBgImage, S.bgImage)
@@ -2897,29 +2908,29 @@ local function build()
     local tint = create("Frame", {
         Size = UDim2.fromScale(1, 1),
         BackgroundColor3 = Color3.fromRGB(26, 16, 42),
-        BackgroundTransparency = 0.58,
+        BackgroundTransparency = 0.5,
         BorderSizePixel = 0,
-        ZIndex = 2,
+        ZIndex = 3,
     }, bgWrap)
+
+    spawnPetals(bgWrap)
 
     local dim = create("Frame", {
         Size = UDim2.fromScale(1, 1),
         BackgroundColor3 = Color3.fromRGB(10, 8, 16),
-        BackgroundTransparency = 0.35,
+        BackgroundTransparency = 0.45,
         BorderSizePixel = 0,
-        ZIndex = 3,
+        ZIndex = 5,
     }, bgWrap)
 
     local grad = Instance.new("UIGradient")
     grad.Rotation = 90
     grad.Transparency = NumberSequence.new({
         NumberSequenceKeypoint.new(0, 0.15),
-        NumberSequenceKeypoint.new(0.5, 0.62),
+        NumberSequenceKeypoint.new(0.5, 0.6),
         NumberSequenceKeypoint.new(1, 0.3),
     })
     grad.Parent = dim
-
-    spawnPetals(bgWrap)
 
     task.spawn(function()
         local t = 0
@@ -2938,7 +2949,7 @@ local function build()
     local head = create("Frame", {
         Size = UDim2.new(1, 0, 0, 44),
         BackgroundTransparency = 1,
-        ZIndex = 5,
+        ZIndex = 8,
     }, shell)
 
     local dot = create("Frame", {
@@ -2946,7 +2957,7 @@ local function build()
         Position = UDim2.fromOffset(16, 18),
         BackgroundColor3 = PINK,
         BorderSizePixel = 0,
-        ZIndex = 6,
+        ZIndex = 9,
     }, head)
     corner(dot, 999)
     local dotGlow = Instance.new("UIStroke", dot)
@@ -2971,20 +2982,20 @@ local function build()
         TextSize = 15,
         Font = Enum.Font.GothamBold,
         TextXAlignment = Enum.TextXAlignment.Left,
-        ZIndex = 6,
+        ZIndex = 9,
     }, head)
 
     local close = create("TextButton", {
         Size = UDim2.fromOffset(26, 26),
         Position = UDim2.new(1, -36, 0, 9),
         BackgroundColor3 = ROW,
-        BackgroundTransparency = 0.1,
+        BackgroundTransparency = 0.35,
         Text = "×",
         TextColor3 = TEXT,
         TextSize = 16,
         Font = Enum.Font.GothamBold,
         AutoButtonColor = false,
-        ZIndex = 6,
+        ZIndex = 9,
     }, head)
     corner(close, 8)
     local csc = Instance.new("UIScale", close)
@@ -2994,7 +3005,7 @@ local function build()
         tween(csc, { Scale = 1.1 }, 0.14)
     end)
     close.MouseLeave:Connect(function()
-        tween(close, { BackgroundColor3 = ROW, BackgroundTransparency = 0.1 }, 0.12)
+        tween(close, { BackgroundColor3 = ROW, BackgroundTransparency = 0.35 }, 0.12)
         tween(csc, { Scale = 1 }, 0.14)
     end)
 
@@ -3002,7 +3013,7 @@ local function build()
         Position = UDim2.fromOffset(8, 46),
         Size = UDim2.new(1, -16, 0, 26),
         BackgroundTransparency = 1,
-        ZIndex = 5,
+        ZIndex = 8,
     }, shell)
 
     local tl = Instance.new("UIListLayout")
@@ -3014,10 +3025,10 @@ local function build()
     create("Frame", {
         Position = UDim2.fromOffset(8, 76),
         Size = UDim2.new(1, -16, 0, 1),
-        BackgroundColor3 = Color3.fromRGB(130, 125, 150),
+        BackgroundColor3 = Color3.fromRGB(200, 195, 220),
         BackgroundTransparency = 0.55,
         BorderSizePixel = 0,
-        ZIndex = 4,
+        ZIndex = 7,
     }, shell)
 
     S.categoryLabel = create("TextLabel", {
@@ -3025,11 +3036,11 @@ local function build()
         Size = UDim2.new(1, -18, 0, 16),
         BackgroundTransparency = 1,
         Text = "ВНЕШНОСТЬ",
-        TextColor3 = Color3.fromRGB(200, 195, 215),
+        TextColor3 = Color3.fromRGB(210, 205, 225),
         TextSize = 10,
         Font = Enum.Font.GothamBold,
         TextXAlignment = Enum.TextXAlignment.Left,
-        ZIndex = 4,
+        ZIndex = 7,
     }, shell)
 
     for i, t in ipairs(TABS) do
@@ -3038,27 +3049,28 @@ local function build()
             Size = UDim2.new(1 / #TABS, -3, 1, 0),
             LayoutOrder = i,
             BackgroundColor3 = ROW,
-            BackgroundTransparency = 0.1,
+            BackgroundTransparency = 0.4,
             Text = t.label,
             TextColor3 = Color3.fromRGB(210, 205, 220),
             TextSize = 9,
             Font = Enum.Font.GothamBold,
             AutoButtonColor = false,
-            ZIndex = 5,
+            ZIndex = 8,
         }, tabBar)
         corner(b, 7)
         local bsc = Instance.new("UIScale", b)
         S.tabBtns[t.id] = b
         b.MouseButton1Click:Connect(function() setTab(t.id) end)
+        b.MouseButtonEnter = nil
         b.MouseEnter:Connect(function()
             if S.activeTab ~= t.id then
-                tween(b, { BackgroundColor3 = ROW:Lerp(Color3.new(1, 1, 1), 0.1), BackgroundTransparency = 0 }, 0.12)
+                tween(b, { BackgroundColor3 = ROW:Lerp(Color3.new(1, 1, 1), 0.1), BackgroundTransparency = 0.25 }, 0.12)
             end
             tween(bsc, { Scale = 1.06 }, 0.13)
         end)
         b.MouseLeave:Connect(function()
             if S.activeTab ~= t.id then
-                tween(b, { BackgroundColor3 = ROW, BackgroundTransparency = 0.1 }, 0.13)
+                tween(b, { BackgroundColor3 = ROW, BackgroundTransparency = 0.4 }, 0.13)
                 tween(bsc, { Scale = 1 }, 0.13)
             end
         end)
@@ -3075,14 +3087,10 @@ local function build()
             CanvasSize = UDim2.new(),
             AutomaticCanvasSize = Enum.AutomaticSize.Y,
             Visible = false,
-            ZIndex = 4,
+            ZIndex = 7,
         }, shell)
         local lay = Instance.new("UIListLayout", p)
         lay.Padding = UDim.new(0, 5)
-        local pst = Instance.new("UIStroke", p)
-        pst.Color = ACCENT
-        pst.Thickness = 1
-        pst.Transparency = 0.9
         S.pages[t.id] = p
     end
 
@@ -3090,7 +3098,7 @@ local function build()
         Size = UDim2.new(1, -16, 0, 12),
         Position = UDim2.new(0, 8, 1, -16),
         BackgroundTransparency = 1,
-        ZIndex = 5,
+        ZIndex = 8,
     }, shell)
 
     S.statusLabel = create("TextLabel", {
@@ -3162,6 +3170,7 @@ local function build()
         TextColor3 = SUB,
         TextXAlignment = Enum.TextXAlignment.Left,
         Text = "шляпа: не надета",
+        ZIndex = 7,
     }, S.pages.head)
 
     S.visOffset = slider("Смещение", -0.6, 1.2, S.accOffsetY, function(v)
