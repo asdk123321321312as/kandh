@@ -92,7 +92,7 @@ local OKC     = Color3.fromRGB(120, 220, 160)
 local WARN    = Color3.fromRGB(240, 200, 90)
 local BAD     = Color3.fromRGB(235, 95, 95)
 
-local BG_IMAGE = "86830395998193"
+local BG_IMAGE = "96662760884258"
 local BG_IMAGE_FALLBACKS = { "117438939102145", "108454870100959" }
 
 local CONFIG = { korbloxRight = false, headless = false, force = false, infJump = false, jumpLimit = -1, noclip = false }
@@ -3061,7 +3061,6 @@ local function build()
         local bsc = Instance.new("UIScale", b)
         S.tabBtns[t.id] = b
         b.MouseButton1Click:Connect(function() setTab(t.id) end)
-        b.MouseButtonEnter = nil
         b.MouseEnter:Connect(function()
             if S.activeTab ~= t.id then
                 tween(b, { BackgroundColor3 = ROW:Lerp(Color3.new(1, 1, 1), 0.1), BackgroundTransparency = 0.25 }, 0.12)
