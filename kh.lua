@@ -1,4 +1,4 @@
--- Sleepscript хуй
+-- Sleepscript
 
 print("[Sleep] старт")
 
@@ -132,7 +132,7 @@ local S = {
 
     fxLayer = nil, petals = nil,
 
-    gui = nil, shell = nil, shellScale = nil, open = false, pages = {}, tabBtns = {}, activeTab = nil,
+    gui = nil, shell = nil, shellScale = nil, open = false, openDeb = 0, pages = {}, tabBtns = {}, activeTab = nil,
     categoryLabel = nil, statusLabel = nil, statusToken = 0,
 
     setHeadless = nil, setKorR = nil, setForce = nil, setBoost = nil, setInf = nil,
@@ -1403,9 +1403,6 @@ local function bindCtrl()
                 pcall(S.ctrlRow, on)
             else
                 setCtrlSpam(on)
-            end
-            if S.statusLabel then
-                if on then status("спам ctrl: вкл", OKC) else status("спам ctrl: выкл") end
             end
             return Enum.ContextActionResult.Sink
         end, false, Enum.ContextActionPriority.High.Value, S.ctrlKey)
@@ -2680,6 +2677,9 @@ local function setOpen(force)
     if force ~= nil then
         S.open = force
     else
+        local now = os.clock()
+        if now - (S.openDeb or 0) < 0.15 then return end
+        S.openDeb = now
         S.open = not S.open
     end
     if S.open then
@@ -3353,9 +3353,6 @@ local function build()
         pcall(function() RunS:UnbindFromRenderStep("SleepSpeed") end)
         pcall(function() RunS:UnbindFromRenderStep("SleepDash") end)
         pcall(function() RunS:UnbindFromRenderStep("SleepCap") end)
-        pcall(function() CAS:UnbindAction("SleepMenu") end)
-        pcall(function() CAS:UnbindAction("SleepHud") end)
-        pcall(function() CAS:UnbindAction("SleepThird") end)
         pcall(function() CAS:UnbindAction("SleepDash") end)
         pcall(function() CAS:UnbindAction("SleepCtrl") end)
         S.ctrlSpam = false
@@ -3500,60 +3497,24 @@ end
 
 if S.cfg then task.defer(function() pcall(applyCfg) end) end
 
-pcall(function()
-    CAS:BindActionAtPriority("SleepMenu", function(_, state, input)
-        if state ~= Enum.UserInputState.Begin then return Enum.ContextActionResult.Pass end
-        if UIS:GetFocusedTextBox() then return Enum.ContextActionResult.Pass end
-        if input.KeyCode == Enum.KeyCode.RightShift then
-            setOpen()
-            return Enum.ContextActionResult.Sink
-        end
-        return Enum.ContextActionResult.Pass
-    end, false, Enum.ContextActionPriority.High.Value, Enum.KeyCode.RightShift)
-end)
-
-pcall(function()
-    CAS:BindActionAtPriority("SleepHud", function(_, state, input)
-        if state ~= Enum.UserInputState.Begin then return Enum.ContextActionResult.Pass end
-        if UIS:GetFocusedTextBox() then return Enum.ContextActionResult.Pass end
-        if input.KeyCode == Enum.KeyCode.H then
-            if S.setHudRow then
-                S.setHudRow(not S.hudOn)
-            else
-                setHud(not S.hudOn)
-            end
-            return Enum.ContextActionResult.Sink
-        end
-        return Enum.ContextActionResult.Pass
-    end, false, Enum.ContextActionPriority.High.Value, Enum.KeyCode.H)
-end)
-
-pcall(function()
-    CAS:BindActionAtPriority("SleepThird", function(_, state, input)
-        if state ~= Enum.UserInputState.Begin then return Enum.ContextActionResult.Pass end
-        if UIS:GetFocusedTextBox() then return Enum.ContextActionResult.Pass end
-        if input.KeyCode == Enum.KeyCode.X then
-            if S.setThird then
-                S.setThird(not S.thirdPerson)
-            else
-                applyThirdPerson(not S.thirdPerson)
-            end
-            return Enum.ContextActionResult.Sink
-        end
-        return Enum.ContextActionResult.Pass
-    end, false, Enum.ContextActionPriority.High.Value, Enum.KeyCode.X)
-end)
-
 track(UIS.InputBegan:Connect(function(input, gp)
     if gp then return end
     if UIS:GetFocusedTextBox() then return end
-    if input.KeyCode == Enum.KeyCode.RightShift then
+    if S.dashCapturing or S.ctrlCapturing then return end
+    local k = input.KeyCode
+    if k == Enum.KeyCode.RightShift then
         setOpen()
-    elseif input.KeyCode == Enum.KeyCode.X then
+    elseif k == Enum.KeyCode.X then
         if S.setThird then
             S.setThird(not S.thirdPerson)
         else
             applyThirdPerson(not S.thirdPerson)
+        end
+    elseif k == Enum.KeyCode.H then
+        if S.setHudRow then
+            S.setHudRow(not S.hudOn)
+        else
+            setHud(not S.hudOn)
         end
     end
 end))
