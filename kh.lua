@@ -1,4 +1,4 @@
--- Sleepscript
+-- Sleepscript хуй
 
 print("[Sleep] старт")
 
@@ -108,6 +108,11 @@ local S = {
 
     speedOn = false, speedVal = 32, speedMode = "both", speedSaved = nil, speedWrite = false,
 
+    jumpBoost = false, jumpMul = 2, jumpWrite = false,
+    jumpBaseHum = nil, jumpBasePower = nil, jumpBaseHeight = nil,
+
+    slideOn = false, slideVy = 0, slideReach = 2.6, slidePress = 18,
+
     dashOn = false, dashKey = Enum.KeyCode.Q, dashDist = 14, dashCool = 0.6, dashCd = 0,
     dashActive = false, dashT = 0, dashDur = 0.16, dashSpeed = 0, dashLeft = 0, dashDir = nil,
     dashCapturing = false, dashKeyBtn = nil,
@@ -135,6 +140,7 @@ local S = {
 
     setHeadless = nil, setKorR = nil, setForce = nil, setBoost = nil, setInf = nil,
     setNoClip = nil, setHudRow = nil, setThird = nil, setSpeed = nil, setDash = nil,
+    setJumpBoost = nil, visJumpMul = nil, setSlide = nil, visSlide = nil,
     rowShadow = nil, rowFx = nil, rowParts = nil, rowTex = nil, rowProtect = nil, rowHealth = nil,
 
     visOffset = nil, visAlpha = nil, visSpeed = nil, visDashDist = nil, visDashCool = nil,
@@ -223,6 +229,10 @@ local function saveNow()
         speedOn = S.speedOn,
         speedVal = S.speedVal,
         speedMode = S.speedMode,
+        jumpBoost = S.jumpBoost,
+        jumpMul = S.jumpMul,
+        slideOn = S.slideOn,
+        slideVy = S.slideVy,
         dashOn = S.dashOn,
         dashKey = S.dashKey.Name,
         dashDist = S.dashDist,
@@ -1230,6 +1240,8 @@ local function speedStep(dt)
     local hum, root = speedHum()
     if not hum then return end
 
+    if S.slideOn and hum.FloorMaterial == Enum.Material.Air then return end
+
     if S.speedMode ~= "cframe" then
         if hum.WalkSpeed ~= S.speedVal and not S.speedWrite then
             S.speedWrite = true
@@ -1366,6 +1378,63 @@ local function bindDash()
             return Enum.ContextActionResult.Pass
         end, false, Enum.ContextActionPriority.High.Value, S.dashKey)
     end)
+end
+
+-- ============================== pixel slide ==============================
+
+local function findWall(root, char)
+    local best = nil
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = { char }
+    local reach = S.slideReach or 2.6
+    for i = 0, 7 do
+        local ang = (math.pi * 2 / 8) * i
+        local dir = Vector3.new(math.cos(ang), 0, math.sin(ang))
+        local hit = WS:Raycast(root.Position, dir * reach, params)
+        if hit and hit.Normal then
+            local flat = Vector3.new(hit.Normal.X, 0, hit.Normal.Z)
+            if flat.Magnitude > 0.35 then
+                flat = flat.Unit
+                if not best or hit.Distance < best.dist then
+                    best = { dist = hit.Distance, normal = flat }
+                end
+            end
+        end
+    end
+    return best
+end
+
+local function slideStep(dt)
+    if not S.slideOn then return end
+    if S.dashActive then return end
+    local char = LP.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if not hum or hum.Health <= 0 then return end
+    local root = hum.RootPart
+    if not root then return end
+    if hum.FloorMaterial ~= Enum.Material.Air then return end
+    if root.Anchored then return end
+
+    local wall = findWall(root, char)
+    if not wall then return end
+
+    local into = -wall.normal
+    local press = S.slidePress or 18
+    local v = root.AssemblyLinearVelocity
+    local target = S.slideVy or 0
+    local vy = v.Y + (target - v.Y) * math.clamp(dt * 14, 0, 1)
+
+    pcall(function()
+        root.AssemblyLinearVelocity = Vector3.new(into.X * press, vy, into.Z * press)
+    end)
+end
+
+local slideBoundOk = pcall(function()
+    RunS:BindToRenderStep("SleepSlide", Enum.RenderPriority.Last.Value - 4, slideStep)
+end)
+if not slideBoundOk then
+    track(RunS.RenderStepped:Connect(slideStep))
 end
 
 -- ============================== захват клавиши ==============================
@@ -1578,6 +1647,82 @@ track(RunS.Stepped:Connect(function()
         if CONFIG.jumpLimit == 0 and holdingJump() then pcall(infJump, true) end
     end
 end))
+
+-- ============================== jump boost ==============================
+
+local function jumpHum()
+    local char = LP.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if not hum or hum.Health <= 0 then return nil end
+    return hum
+end
+
+local function jumpTarget()
+    if S.jumpBasePower == nil then return nil end
+    if S.jumpBaseUse then return S.jumpBasePower * S.jumpMul end
+    return S.jumpBaseHeight * S.jumpMul
+end
+
+local function applyJumpBoost(on)
+    if on then
+        local hum = jumpHum()
+        if not hum then return end
+        if S.jumpBaseHum ~= hum or S.jumpBasePower == nil then
+            S.jumpBaseHum = hum
+            S.jumpBaseUse = hum.UseJumpPower
+            S.jumpBasePower = hum.JumpPower
+            S.jumpBaseHeight = hum.JumpHeight
+        end
+        S.jumpWrite = true
+        if hum.UseJumpPower then
+            pcall(function() hum.JumpPower = S.jumpBasePower * S.jumpMul end)
+        else
+            pcall(function() hum.JumpHeight = S.jumpBaseHeight * S.jumpMul end)
+        end
+        S.jumpWrite = false
+        S.jumpBoost = true
+        return
+    end
+
+    local hum = S.jumpBaseHum
+    if hum and hum.Parent then
+        S.jumpWrite = true
+        pcall(function()
+            if S.jumpBasePower ~= nil then hum.JumpPower = S.jumpBasePower end
+            if S.jumpBaseHeight ~= nil then hum.JumpHeight = S.jumpBaseHeight end
+        end)
+        S.jumpWrite = false
+    end
+    S.jumpBaseHum = nil
+    S.jumpBasePower = nil
+    S.jumpBaseHeight = nil
+    S.jumpBaseUse = nil
+    S.jumpBoost = false
+end
+
+local function jumpStep()
+    if not S.jumpBoost then return end
+    local hum = jumpHum()
+    if not hum then return end
+    if S.jumpBaseHum ~= hum or S.jumpBasePower == nil then
+        pcall(applyJumpBoost, true)
+        return
+    end
+    if S.jumpWrite then return end
+    local want = jumpTarget()
+    if not want then return end
+    local cur
+    if hum.UseJumpPower then cur = hum.JumpPower else cur = hum.JumpHeight end
+    if math.abs(cur - want) > 0.05 then
+        S.jumpWrite = true
+        if hum.UseJumpPower then
+            pcall(function() hum.JumpPower = want end)
+        else
+            pcall(function() hum.JumpHeight = want end)
+        end
+        S.jumpWrite = false
+    end
+end
 
 -- ============================== небо ==============================
 
@@ -2110,6 +2255,8 @@ local function enforce()
         pcall(function() LP.CameraMode = Enum.CameraMode.Classic end)
     end
 
+    if S.jumpBoost then pcall(jumpStep) end
+
     pcall(applyFov)
     if S.skyMode ~= "off" then pcall(syncSky) end
 end
@@ -2159,6 +2306,12 @@ local function watchChar(char)
     if S.speedOn then
         task.delay(0.3, function()
             if S.speedOn then pcall(applySpeed, true) end
+        end)
+    end
+
+    if S.jumpBoost then
+        task.delay(0.35, function()
+            if S.jumpBoost then pcall(applyJumpBoost, true) end
         end)
     end
 
@@ -3141,6 +3294,32 @@ local function build()
         return tostring(v)
     end)
 
+    S.setJumpBoost = row("Jump Boost", S.jumpBoost, function(v)
+        applyJumpBoost(v)
+        if v then status("jump boost: x" .. string.format("%.1f", S.jumpMul)) else status("jump boost выключен") end
+    end)
+    S.visJumpMul = slider("Множитель прыжка", 12, 50, math.floor(S.jumpMul * 10 + 0.5), function(v)
+        S.jumpMul = v / 10
+        if S.jumpBoost then pcall(applyJumpBoost, true) end
+        status("множитель: x" .. string.format("%.1f", S.jumpMul))
+    end, 1, function(v) return string.format("%.1fx", v / 10) end)
+
+    section("PIXEL SLIDE")
+    S.setSlide = row("Pixel Slide (любая стена)", S.slideOn, function(v)
+        S.slideOn = v
+        if v then status("pixel slide включён") else status("pixel slide выключен") end
+    end)
+    S.visSlide = slider("Скорость по стене", -6, 8, S.slideVy, function(v)
+        S.slideVy = v
+        if v > 0 then status("по стене: вверх " .. tostring(v))
+        elseif v == 0 then status("по стене: зависание")
+        else status("по стене: вниз " .. tostring(-v)) end
+    end, 1, function(v)
+        if v > 0 then return "+" .. tostring(v) end
+        if v == 0 then return "0" end
+        return tostring(v)
+    end)
+
     section("ДЭШ")
     S.setDash = row("Дэш", S.dashOn, function(v)
         S.dashOn = v
@@ -3304,8 +3483,10 @@ local function build()
         pcall(function() RunS:UnbindFromRenderStep("SleepEnforce") end)
         pcall(function() RunS:UnbindFromRenderStep("SleepSpeed") end)
         pcall(function() RunS:UnbindFromRenderStep("SleepDash") end)
+        pcall(function() RunS:UnbindFromRenderStep("SleepSlide") end)
         pcall(function() RunS:UnbindFromRenderStep("SleepCap") end)
         pcall(function() CAS:UnbindAction("SleepDash") end)
+        if S.jumpBoost then pcall(applyJumpBoost, false) end
         if S.mouseSaved then
             local m = S.mouseSaved
             S.mouseSaved = nil
@@ -3384,6 +3565,15 @@ local function applyCfg()
         if S.paintMode then pcall(S.paintMode) end
     end
 
+    if type(c.jumpMul) == "number" then
+        S.jumpMul = math.clamp(c.jumpMul, 1.2, 5)
+        if S.visJumpMul then S.visJumpMul(math.floor(S.jumpMul * 10 + 0.5)) end
+    end
+    if S.visSlide and type(c.slideVy) == "number" then
+        S.slideVy = math.clamp(c.slideVy, -6, 8)
+        S.visSlide(S.slideVy)
+    end
+
     if type(c.dashKey) == "string" then
         local k = Enum.KeyCode[c.dashKey]
         if k then S.dashKey = k end
@@ -3412,6 +3602,8 @@ local function applyCfg()
     if type(c.korblox) == "boolean" and S.setKorR then pcall(S.setKorR, c.korblox) end
     if type(c.force) == "boolean" and S.setForce then pcall(S.setForce, c.force) end
     if type(c.infJump) == "boolean" and S.setInf then pcall(S.setInf, c.infJump) end
+    if type(c.jumpBoost) == "boolean" and S.setJumpBoost then pcall(S.setJumpBoost, c.jumpBoost) end
+    if type(c.slideOn) == "boolean" and S.setSlide then pcall(S.setSlide, c.slideOn) end
     if type(c.noclip) == "boolean" then
         CONFIG.noclip = c.noclip
         pcall(setNoClip, LP.Character or myChar(), c.noclip)
