@@ -1,4 +1,4 @@
--- Sleepscript
+-- Sleepscript хуй
 
 print("[Sleep] старт")
 
@@ -112,6 +112,9 @@ local S = {
     dashActive = false, dashT = 0, dashDur = 0.16, dashSpeed = 0, dashLeft = 0, dashDir = nil,
     dashCapturing = false, dashKeyBtn = nil,
 
+    ctrlSpam = false, ctrlKey = Enum.KeyCode.LeftAlt, ctrlCapturing = false, ctrlLoop = false,
+    ctrlRow = nil, ctrlKeyBtn = nil,
+
     skyMode = "off", skyStars = 0, skyFog = 600, skyClock = 1, skyTint = Color3.fromRGB(0, 0, 0),
     skyAmbient = Color3.fromRGB(0, 0, 0), skyOutdoor = Color3.fromRGB(0, 0, 0), skyBrightness = 1,
     skySaved = nil, ourSky = nil,
@@ -178,7 +181,6 @@ local HAZ = {
 
 local TABS = {
     { id = "look", label = "Внешка" },
-    { id = "head", label = "Голова" },
     { id = "move", label = "Движение" },
     { id = "cam",  label = "Камера" },
     { id = "sky",  label = "Небо" },
@@ -227,6 +229,7 @@ local function saveNow()
         dashKey = S.dashKey.Name,
         dashDist = S.dashDist,
         dashCool = S.dashCool,
+        ctrlKey = S.ctrlKey.Name,
         sky = S.skyMode,
         boost = S.boost,
         shadowsOff = S.shadowsOff,
@@ -1368,29 +1371,72 @@ local function bindDash()
     end)
 end
 
-local function captureKey(cb)
-    if S.dashCapturing then return end
-    S.dashCapturing = true
+-- ============================== спам ctrl ==============================
+
+local function setCtrlSpam(on)
+    S.ctrlSpam = on
+    if not on then return end
+    if S.ctrlLoop then return end
+    S.ctrlLoop = true
+    task.spawn(function()
+        local vim = game:GetService("VirtualInputManager")
+        while S.ctrlSpam do
+            pcall(function()
+                vim:SendKeyEvent(true, Enum.KeyCode.LeftControl, false, game)
+                vim:SendKeyEvent(false, Enum.KeyCode.LeftControl, false, game)
+            end)
+            task.wait(0.012)
+        end
+        S.ctrlLoop = false
+    end)
+end
+
+local function bindCtrl()
+    pcall(function() CAS:UnbindAction("SleepCtrl") end)
+    pcall(function()
+        CAS:BindActionAtPriority("SleepCtrl", function(_, state)
+            if state ~= Enum.UserInputState.Begin then return Enum.ContextActionResult.Pass end
+            if S.ctrlCapturing then return Enum.ContextActionResult.Pass end
+            if UIS:GetFocusedTextBox() then return Enum.ContextActionResult.Pass end
+            local on = not S.ctrlSpam
+            if S.ctrlRow then
+                pcall(S.ctrlRow, on)
+            else
+                setCtrlSpam(on)
+            end
+            if S.statusLabel then
+                if on then status("спам ctrl: вкл", OKC) else status("спам ctrl: выкл") end
+            end
+            return Enum.ContextActionResult.Sink
+        end, false, Enum.ContextActionPriority.High.Value, S.ctrlKey)
+    end)
+end
+
+-- ============================== захват клавиши ==============================
+
+local function captureKey(cb, flag, btn, label)
+    if S[flag] then return end
+    S[flag] = true
     local conn
     local function stop()
-        S.dashCapturing = false
+        S[flag] = false
         if conn then pcall(function() conn:Disconnect() end) end
     end
     conn = UIS.InputBegan:Connect(function(input)
-        if not S.dashCapturing then return end
+        if not S[flag] then return end
         if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
         if input.KeyCode == Enum.KeyCode.Unknown then return end
         stop()
         if input.KeyCode == Enum.KeyCode.Escape then
-            if S.dashKeyBtn then S.dashKeyBtn.Text = "Клавиша: " .. S.dashKey.Name end
+            if btn and label then btn.Text = label() end
             return
         end
         cb(input.KeyCode)
     end)
     task.delay(6, function()
-        if not S.dashCapturing then return end
+        if not S[flag] then return end
         stop()
-        if S.dashKeyBtn then S.dashKeyBtn.Text = "Клавиша: " .. S.dashKey.Name end
+        if btn and label then btn.Text = label() end
     end)
 end
 
@@ -1712,6 +1758,10 @@ local function isEmitter(d)
         or d:IsA("Smoke") or d:IsA("Fire") or d:IsA("Sparkles")
 end
 
+local function isLiteFx(d)
+    return d:IsA("Light") or d:IsA("Highlight")
+end
+
 local function isAccFx(d)
     local p = d.Parent
     local depth = 0
@@ -1824,7 +1874,7 @@ local function setParticles(off)
                 d.Enabled = false
                 table.insert(S.killedParts, d)
                 n = n + 1
-                if n > 12000 then break end
+                if n > 20000 then break end
             end
         end
         pcall(function()
@@ -1915,12 +1965,21 @@ local function sweepParts()
         if not S.boost then return end
         if d:IsA("BasePart") then
             flatPart(d)
-        elseif isEmitter(d) and d.Enabled and not isOurFx(d) then
-            d.Enabled = false
-            table.insert(S.killedParts, d)
+        elseif isEmitter(d) then
+            if d.Enabled and not isOurFx(d) then
+                d.Enabled = false
+                table.insert(S.killedParts, d)
+            end
+        elseif isLiteFx(d) then
+            if d.Enabled and not isOurFx(d) then
+                d.Enabled = false
+                table.insert(S.killedFx, d)
+            end
+        elseif S.texOff and (d:IsA("Decal") or d:IsA("Texture")) then
+            flatTex(d)
         end
         n = n + 1
-        if n % 500 == 0 and os.clock() - t0 > 0.012 then
+        if n % 800 == 0 and os.clock() - t0 > 0.01 then
             task.wait()
             t0 = os.clock()
         end
@@ -2016,6 +2075,10 @@ track(WS.DescendantAdded:Connect(function(d)
         if S.texOff then pcall(flatTex, d) end
         return
     end
+    if isLiteFx(d) and not isOurFx(d) then
+        pcall(killFx, d)
+        return
+    end
     if S.partsOff and isEmitter(d) and not isOurFx(d) then pcall(killFx, d) end
 end))
 
@@ -2026,19 +2089,31 @@ end))
 
 task.spawn(function()
     while true do
-        task.wait(2)
+        task.wait(0.4)
         if S.boost then
-            for i = 1, #S.killedParts do
+            for i = #S.killedParts, 1, -1 do
                 local d = S.killedParts[i]
-                if d.Parent and d.Enabled then pcall(function() d.Enabled = false end) end
+                if not d.Parent then
+                    table.remove(S.killedParts, i)
+                elseif d.Enabled then
+                    pcall(function() d.Enabled = false end)
+                end
             end
-            for i = 1, #S.killedFx do
+            for i = #S.killedFx, 1, -1 do
                 local d = S.killedFx[i]
-                if d.Parent and d.Enabled then pcall(function() d.Enabled = false end) end
+                if not d.Parent then
+                    table.remove(S.killedFx, i)
+                elseif d.Enabled then
+                    pcall(function() d.Enabled = false end)
+                end
             end
-            for i = 1, #S.killedShadow do
+            for i = #S.killedShadow, 1, -1 do
                 local d = S.killedShadow[i]
-                if d.Parent and d.CastShadow then pcall(function() d.CastShadow = false end) end
+                if not d.Parent then
+                    table.remove(S.killedShadow, i)
+                elseif d.CastShadow then
+                    pcall(function() d.CastShadow = false end)
+                end
             end
         end
         if not S.gradeFx or not S.gradeFx.Parent then pcall(ensureGrade) end
@@ -2609,6 +2684,8 @@ local function setOpen(force)
     end
     if S.open then
         S.shell.Visible = true
+        pcall(function() UIS.MouseIconEnabled = true end)
+        pcall(function() UIS.MouseBehavior = Enum.MouseBehavior.Default end)
         if S.shellScale then
             S.shellScale.Scale = 0.9
             tween(S.shellScale, { Scale = 1 }, 0.32, Enum.EasingStyle.Back)
@@ -3045,7 +3122,7 @@ local function build()
     }, shell)
 
     S.statusLabel = create("TextLabel", {
-        Size = UDim2.new(1, -150, 1, 0),
+        Size = UDim2.new(1, 0, 1, 0),
         BackgroundTransparency = 1,
         Font = Enum.Font.GothamBold,
         TextSize = 8,
@@ -3053,17 +3130,6 @@ local function build()
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTransparency = 1,
         Text = "",
-    }, foot)
-
-    create("TextLabel", {
-        Size = UDim2.fromOffset(146, 12),
-        Position = UDim2.new(1, -146, 0, 0),
-        BackgroundTransparency = 1,
-        Font = Enum.Font.GothamBold,
-        TextSize = 8,
-        TextColor3 = SUB,
-        TextXAlignment = Enum.TextXAlignment.Right,
-        Text = "Z меню · X камера · H hud",
     }, foot)
 
     -- Внешка
@@ -3089,51 +3155,6 @@ local function build()
         if v then status("фиксация: жёсткая") else status("фиксация: мягкая") end
     end, 30)
 
-    -- Голова
-    S.panel = S.pages.head
-    section("АКСЕССУАРЫ")
-    local ag = chipGrid(5, 2)
-    for _, a in ipairs(ACCS) do
-        chip(ag, a.name, function()
-            setAcc(a.id)
-            status("аксессуар: " .. a.name)
-            task.delay(2.5, function() status("состояние: " .. tostring(S.accLast)) end)
-        end)
-    end
-    chip(ag, "Снять", function()
-        setAcc(0)
-        status("аксессуар снят")
-    end)
-
-    S.accInfo = create("TextLabel", {
-        Size = UDim2.new(1, -2, 0, 14),
-        BackgroundTransparency = 1,
-        Font = Enum.Font.GothamBold,
-        TextSize = 8,
-        TextColor3 = SUB,
-        TextXAlignment = Enum.TextXAlignment.Left,
-        Text = "шляпа: не надета",
-        ZIndex = 7,
-    }, S.pages.head)
-
-    button("Перевесить аксессуар", function()
-        if S.accCurrent ~= 0 then
-            reAcc()
-            status("перевешиваю")
-        else
-            status("аксессуар не выбран", WARN)
-        end
-    end)
-
-    S.visOffset = slider("Смещение", -0.6, 1.2, S.accOffsetY, function(v)
-        S.accOffsetY = v
-        if S.accCurrent ~= 0 then reAcc() end
-    end, 0.05)
-    S.visAlpha = slider("Прозрачность", 0, 1, S.accAlpha, function(v)
-        S.accAlpha = v
-        applyAccAlpha()
-    end, 0.05, function(v) return tostring(math.floor(v * 100 + 0.5)) .. "%" end)
-
     -- Движение
     S.panel = S.pages.move
     section("ПРЫЖОК")
@@ -3150,51 +3171,6 @@ local function build()
         if v == 0 then return "bhop" end
         return tostring(v)
     end)
-
-    section("СКОРОСТЬ")
-    S.setSpeed = row("Спидхак", S.speedOn, function(v)
-        applySpeed(v)
-        if v then status("скорость: " .. tostring(S.speedVal)) else status("скорость: обычная") end
-    end)
-    S.visSpeed = slider("Скорость", 16, 250, S.speedVal, function(v)
-        S.speedVal = v
-        if S.speedOn then
-            local hum = speedHum()
-            if hum then
-                S.speedWrite = true
-                pcall(function() hum.WalkSpeed = v end)
-                S.speedWrite = false
-            end
-        end
-    end, 1)
-    local modeBox = chipGrid(1, 4)
-    local modeChips = {}
-    local function paintMode()
-        for k, b in pairs(modeChips) do
-            if k == S.speedMode then
-                b.BackgroundColor3 = ACCENT
-                b.TextColor3 = BG
-            else
-                b.BackgroundColor3 = ROW
-                b.TextColor3 = TEXT
-            end
-        end
-    end
-    for _, m in ipairs({
-        { id = "both", t = "Обход" },
-        { id = "velocity", t = "Импульс" },
-        { id = "cframe", t = "CFrame" },
-        { id = "walkspeed", t = "WalkSpeed" },
-    }) do
-        local b = chip(modeBox, m.t, function()
-            S.speedMode = m.id
-            paintMode()
-            status("режим: " .. m.t)
-        end)
-        modeChips[m.id] = b
-    end
-    S.paintMode = paintMode
-    paintMode()
 
     section("ДЭШ")
     S.setDash = row("Дэш", S.dashOn, function(v)
@@ -3217,13 +3193,13 @@ local function build()
             bindDash()
             pcall(queueSave)
             status("дэш на клавише: " .. k.Name)
-        end)
+        end, "dashCapturing", S.dashKeyBtn, function() return "Клавиша: " .. S.dashKey.Name end)
     end)
 
     -- Камера
     S.panel = S.pages.cam
     section("КАМЕРА")
-    S.visFov = slider("FOV", 40, 120, S.fovTarget, function(v)
+    S.visFov = slider("FOV", 40, 240, S.fovTarget, function(v)
         S.fovTarget = v
         applyFov()
     end, 1)
@@ -3281,7 +3257,7 @@ local function build()
         S.shadowsOff = v
         setShadows(S.boost and v)
     end, 28)
-    S.rowFx = row("Постэффекты off", S.fxOff, function(v)
+    S.rowFx = row("Постэффекты и свет off", S.fxOff, function(v)
         S.fxOff = v
         setPostFx(S.boost and v)
     end, 28)
@@ -3304,13 +3280,24 @@ local function build()
         setHud(v)
         if v then status("HUD включён") else status("HUD выключен") end
     end)
-    section("КОЛЛИЗИИ")
-    S.setNoClip = row("Ноклип", CONFIG.noclip, function(v)
-        CONFIG.noclip = v
-        local mine = LP.Character or myChar()
-        pcall(setNoClip, v and mine or nil, v)
-        if v then status("ноклип включён") else status("ноклип выключен") end
+
+    section("СПАМ CTRL")
+    S.ctrlRow = row("Быстрый спам Ctrl", S.ctrlSpam, function(v)
+        setCtrlSpam(v)
+        if v then status("спам ctrl включён") else status("спам ctrl выключен") end
     end)
+    S.ctrlKeyBtn = button("Клавиша: " .. S.ctrlKey.Name, function()
+        S.ctrlKeyBtn.Text = "нажми клавишу..."
+        captureKey(function(k)
+            S.ctrlKey = k
+            S.ctrlKeyBtn.Text = "Клавиша: " .. k.Name
+            bindCtrl()
+            pcall(queueSave)
+            status("спам ctrl на клавише: " .. k.Name)
+        end, "ctrlCapturing", S.ctrlKeyBtn, function() return "Клавиша: " .. S.ctrlKey.Name end)
+    end)
+    bindCtrl()
+
     section("ЗАЩИТА")
     S.rowProtect = row("Иммунитет к урону и чекпоинтам", S.protectParts, function(v)
         S.protectParts = v
@@ -3370,6 +3357,8 @@ local function build()
         pcall(function() CAS:UnbindAction("SleepHud") end)
         pcall(function() CAS:UnbindAction("SleepThird") end)
         pcall(function() CAS:UnbindAction("SleepDash") end)
+        pcall(function() CAS:UnbindAction("SleepCtrl") end)
+        S.ctrlSpam = false
         pcall(restoreNoclip)
         pcall(saveNow)
         if S.gradeFx then pcall(function() S.gradeFx:Destroy() end) end
@@ -3456,6 +3445,13 @@ local function applyCfg()
     end
     if S.dashKeyBtn then S.dashKeyBtn.Text = "Клавиша: " .. S.dashKey.Name end
 
+    if type(c.ctrlKey) == "string" then
+        local k = Enum.KeyCode[c.ctrlKey]
+        if k then S.ctrlKey = k end
+    end
+    if S.ctrlKeyBtn then S.ctrlKeyBtn.Text = "Клавиша: " .. S.ctrlKey.Name end
+    pcall(bindCtrl)
+
     if S.visJump and type(c.jumpLimit) == "number" then
         CONFIG.jumpLimit = c.jumpLimit
         S.visJump(c.jumpLimit)
@@ -3470,7 +3466,10 @@ local function applyCfg()
     if type(c.korblox) == "boolean" and S.setKorR then pcall(S.setKorR, c.korblox) end
     if type(c.force) == "boolean" and S.setForce then pcall(S.setForce, c.force) end
     if type(c.infJump) == "boolean" and S.setInf then pcall(S.setInf, c.infJump) end
-    if type(c.noclip) == "boolean" and S.setNoClip then pcall(S.setNoClip, c.noclip) end
+    if type(c.noclip) == "boolean" then
+        CONFIG.noclip = c.noclip
+        pcall(setNoClip, LP.Character or myChar(), c.noclip)
+    end
     if type(c.godHealth) == "boolean" and S.rowHealth then pcall(S.rowHealth, c.godHealth) end
     if type(c.protect) == "boolean" and S.rowProtect then pcall(S.rowProtect, c.protect) end
 
@@ -3505,12 +3504,12 @@ pcall(function()
     CAS:BindActionAtPriority("SleepMenu", function(_, state, input)
         if state ~= Enum.UserInputState.Begin then return Enum.ContextActionResult.Pass end
         if UIS:GetFocusedTextBox() then return Enum.ContextActionResult.Pass end
-        if input.KeyCode == Enum.KeyCode.Z then
+        if input.KeyCode == Enum.KeyCode.RightShift then
             setOpen()
             return Enum.ContextActionResult.Sink
         end
         return Enum.ContextActionResult.Pass
-    end, false, Enum.ContextActionPriority.High.Value, Enum.KeyCode.Z)
+    end, false, Enum.ContextActionPriority.High.Value, Enum.KeyCode.RightShift)
 end)
 
 pcall(function()
@@ -3548,7 +3547,7 @@ end)
 track(UIS.InputBegan:Connect(function(input, gp)
     if gp then return end
     if UIS:GetFocusedTextBox() then return end
-    if input.KeyCode == Enum.KeyCode.Z then
+    if input.KeyCode == Enum.KeyCode.RightShift then
         setOpen()
     elseif input.KeyCode == Enum.KeyCode.X then
         if S.setThird then
