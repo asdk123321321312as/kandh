@@ -1,4 +1,4 @@
--- Sleepscript
+-- Sleepscript хуй хуй
 
 print("[Sleep] старт")
 
@@ -1373,40 +1373,64 @@ end
 
 -- ============================== спам ctrl ==============================
 
+local function ctrlSend(down)
+    if type(keypress) == "function" and type(keyrelease) == "function" then
+        local fn = down and keypress or keyrelease
+        if pcall(fn, 0xA2) then return end
+        pcall(fn, Enum.KeyCode.LeftControl)
+        return
+    end
+    local vim = game:GetService("VirtualInputManager")
+    pcall(function() vim:SendKeyEvent(down, Enum.KeyCode.LeftControl, false, game) end)
+end
+
+local function ctrlRelease()
+    ctrlSend(false)
+    local char = LP.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if hum then
+        pcall(function()
+            local st = hum:GetState()
+            if st == Enum.HumanoidStateType.Crouching or st == Enum.HumanoidStateType.PlatformStanding then
+                hum:ChangeState(Enum.HumanoidStateType.Running)
+            end
+        end)
+    end
+end
+
 local function setCtrlSpam(on)
+    if on and S.ctrlSpam and S.ctrlLoop then return end
     S.ctrlSpam = on
-    if not on then return end
+    if not on then
+        pcall(ctrlRelease)
+        return
+    end
     if S.ctrlLoop then return end
     S.ctrlLoop = true
     task.spawn(function()
-        local vim = game:GetService("VirtualInputManager")
+        pcall(ctrlSend, false)
         while S.ctrlSpam do
-            pcall(function()
-                vim:SendKeyEvent(true, Enum.KeyCode.LeftControl, false, game)
-                vim:SendKeyEvent(false, Enum.KeyCode.LeftControl, false, game)
-            end)
-            task.wait(0.012)
+            ctrlSend(true)
+            ctrlSend(false)
+            task.wait(0.02)
         end
+        pcall(ctrlRelease)
         S.ctrlLoop = false
+        if S.ctrlSpam then pcall(setCtrlSpam, true) end
     end)
 end
 
 local function bindCtrl()
     pcall(function() CAS:UnbindAction("SleepCtrl") end)
-    pcall(function()
-        CAS:BindActionAtPriority("SleepCtrl", function(_, state)
-            if state ~= Enum.UserInputState.Begin then return Enum.ContextActionResult.Pass end
-            if S.ctrlCapturing then return Enum.ContextActionResult.Pass end
-            if UIS:GetFocusedTextBox() then return Enum.ContextActionResult.Pass end
-            local on = not S.ctrlSpam
-            if S.ctrlRow then
-                pcall(S.ctrlRow, on)
-            else
-                setCtrlSpam(on)
-            end
-            return Enum.ContextActionResult.Sink
-        end, false, Enum.ContextActionPriority.High.Value, S.ctrlKey)
-    end)
+end
+
+local function toggleCtrl()
+    local on = not S.ctrlSpam
+    if S.ctrlRow then
+        pcall(S.ctrlRow, on)
+    else
+        setCtrlSpam(on)
+    end
 end
 
 -- ============================== захват клавиши ==============================
@@ -3199,8 +3223,8 @@ local function build()
     -- Камера
     S.panel = S.pages.cam
     section("КАМЕРА")
-    S.visFov = slider("FOV", 40, 240, S.fovTarget, function(v)
-        S.fovTarget = v
+    S.visFov = slider("FOV", 40, 120, S.fovTarget, function(v)
+        S.fovTarget = math.clamp(v, 40, 120)
         applyFov()
     end, 1)
     section("ТРЕТЬЕ ЛИЦО")
@@ -3291,7 +3315,6 @@ local function build()
         captureKey(function(k)
             S.ctrlKey = k
             S.ctrlKeyBtn.Text = "Клавиша: " .. k.Name
-            bindCtrl()
             pcall(queueSave)
             status("спам ctrl на клавише: " .. k.Name)
         end, "ctrlCapturing", S.ctrlKeyBtn, function() return "Клавиша: " .. S.ctrlKey.Name end)
@@ -3356,6 +3379,7 @@ local function build()
         pcall(function() CAS:UnbindAction("SleepDash") end)
         pcall(function() CAS:UnbindAction("SleepCtrl") end)
         S.ctrlSpam = false
+        pcall(ctrlRelease)
         pcall(restoreNoclip)
         pcall(saveNow)
         if S.gradeFx then pcall(function() S.gradeFx:Destroy() end) end
@@ -3447,15 +3471,14 @@ local function applyCfg()
         if k then S.ctrlKey = k end
     end
     if S.ctrlKeyBtn then S.ctrlKeyBtn.Text = "Клавиша: " .. S.ctrlKey.Name end
-    pcall(bindCtrl)
 
     if S.visJump and type(c.jumpLimit) == "number" then
         CONFIG.jumpLimit = c.jumpLimit
         S.visJump(c.jumpLimit)
     end
     if S.visFov and type(c.fov) == "number" then
-        S.fovTarget = c.fov
-        S.visFov(c.fov)
+        S.fovTarget = math.clamp(c.fov, 40, 120)
+        S.visFov(S.fovTarget)
         pcall(applyFov)
     end
 
@@ -3502,6 +3525,10 @@ track(UIS.InputBegan:Connect(function(input, gp)
     if UIS:GetFocusedTextBox() then return end
     if S.dashCapturing or S.ctrlCapturing then return end
     local k = input.KeyCode
+    if k == S.ctrlKey then
+        toggleCtrl()
+        return
+    end
     if k == Enum.KeyCode.RightShift then
         setOpen()
     elseif k == Enum.KeyCode.X then
