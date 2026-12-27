@@ -1,4 +1,4 @@
--- Sleepscript хуй хуй
+-- Sleepscript
 
 print("[Sleep] старт")
 
@@ -112,9 +112,6 @@ local S = {
     dashActive = false, dashT = 0, dashDur = 0.16, dashSpeed = 0, dashLeft = 0, dashDir = nil,
     dashCapturing = false, dashKeyBtn = nil,
 
-    ctrlSpam = false, ctrlKey = Enum.KeyCode.LeftAlt, ctrlCapturing = false, ctrlLoop = false,
-    ctrlRow = nil, ctrlKeyBtn = nil,
-
     skyMode = "off", skyStars = 0, skyFog = 600, skyClock = 1, skyTint = Color3.fromRGB(0, 0, 0),
     skyAmbient = Color3.fromRGB(0, 0, 0), skyOutdoor = Color3.fromRGB(0, 0, 0), skyBrightness = 1,
     skySaved = nil, ourSky = nil,
@@ -132,7 +129,8 @@ local S = {
 
     fxLayer = nil, petals = nil,
 
-    gui = nil, shell = nil, shellScale = nil, open = false, openDeb = 0, pages = {}, tabBtns = {}, activeTab = nil,
+    gui = nil, shell = nil, shellScale = nil, open = false, openDeb = 0, mouseSaved = nil,
+    pages = {}, tabBtns = {}, activeTab = nil,
     categoryLabel = nil, statusLabel = nil, statusToken = 0,
 
     setHeadless = nil, setKorR = nil, setForce = nil, setBoost = nil, setInf = nil,
@@ -229,7 +227,6 @@ local function saveNow()
         dashKey = S.dashKey.Name,
         dashDist = S.dashDist,
         dashCool = S.dashCool,
-        ctrlKey = S.ctrlKey.Name,
         sky = S.skyMode,
         boost = S.boost,
         shadowsOff = S.shadowsOff,
@@ -1371,68 +1368,6 @@ local function bindDash()
     end)
 end
 
--- ============================== спам ctrl ==============================
-
-local function ctrlSend(down)
-    if type(keypress) == "function" and type(keyrelease) == "function" then
-        local fn = down and keypress or keyrelease
-        if pcall(fn, 0xA2) then return end
-        pcall(fn, Enum.KeyCode.LeftControl)
-        return
-    end
-    local vim = game:GetService("VirtualInputManager")
-    pcall(function() vim:SendKeyEvent(down, Enum.KeyCode.LeftControl, false, game) end)
-end
-
-local function ctrlRelease()
-    ctrlSend(false)
-    local char = LP.Character
-    local hum = char and char:FindFirstChildOfClass("Humanoid")
-    if hum then
-        pcall(function()
-            local st = hum:GetState()
-            if st == Enum.HumanoidStateType.Crouching or st == Enum.HumanoidStateType.PlatformStanding then
-                hum:ChangeState(Enum.HumanoidStateType.Running)
-            end
-        end)
-    end
-end
-
-local function setCtrlSpam(on)
-    if on and S.ctrlSpam and S.ctrlLoop then return end
-    S.ctrlSpam = on
-    if not on then
-        pcall(ctrlRelease)
-        return
-    end
-    if S.ctrlLoop then return end
-    S.ctrlLoop = true
-    task.spawn(function()
-        pcall(ctrlSend, false)
-        while S.ctrlSpam do
-            ctrlSend(true)
-            ctrlSend(false)
-            task.wait(0.02)
-        end
-        pcall(ctrlRelease)
-        S.ctrlLoop = false
-        if S.ctrlSpam then pcall(setCtrlSpam, true) end
-    end)
-end
-
-local function bindCtrl()
-    pcall(function() CAS:UnbindAction("SleepCtrl") end)
-end
-
-local function toggleCtrl()
-    local on = not S.ctrlSpam
-    if S.ctrlRow then
-        pcall(S.ctrlRow, on)
-    else
-        setCtrlSpam(on)
-    end
-end
-
 -- ============================== захват клавиши ==============================
 
 local function captureKey(cb, flag, btn, label)
@@ -2171,9 +2106,8 @@ local function enforce()
         end
     end
 
-    if S.thirdPerson then
-        if LP.CameraMode ~= Enum.CameraMode.Classic then pcall(function() LP.CameraMode = Enum.CameraMode.Classic end) end
-        if LP.CameraMinZoomDistance < THIRD_ZOOM - 0.5 then pcall(function() LP.CameraMinZoomDistance = THIRD_ZOOM end) end
+    if S.thirdPerson and LP.CameraMode ~= Enum.CameraMode.Classic then
+        pcall(function() LP.CameraMode = Enum.CameraMode.Classic end)
     end
 
     pcall(applyFov)
@@ -2707,6 +2641,9 @@ local function setOpen(force)
         S.open = not S.open
     end
     if S.open then
+        if S.mouseSaved == nil then
+            S.mouseSaved = { icon = UIS.MouseIconEnabled, behavior = UIS.MouseBehavior }
+        end
         S.shell.Visible = true
         pcall(function() UIS.MouseIconEnabled = true end)
         pcall(function() UIS.MouseBehavior = Enum.MouseBehavior.Default end)
@@ -2717,6 +2654,14 @@ local function setOpen(force)
     else
         if S.shellScale then tween(S.shellScale, { Scale = 0.94 }, 0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.In) end
         task.delay(0.16, function() if not S.open and S.shell then S.shell.Visible = false end end)
+        if S.mouseSaved then
+            local m = S.mouseSaved
+            S.mouseSaved = nil
+            task.delay(0.05, function()
+                pcall(function() UIS.MouseIconEnabled = m.icon end)
+                pcall(function() UIS.MouseBehavior = m.behavior end)
+            end)
+        end
     end
 end
 
@@ -3305,22 +3250,6 @@ local function build()
         if v then status("HUD включён") else status("HUD выключен") end
     end)
 
-    section("СПАМ CTRL")
-    S.ctrlRow = row("Быстрый спам Ctrl", S.ctrlSpam, function(v)
-        setCtrlSpam(v)
-        if v then status("спам ctrl включён") else status("спам ctrl выключен") end
-    end)
-    S.ctrlKeyBtn = button("Клавиша: " .. S.ctrlKey.Name, function()
-        S.ctrlKeyBtn.Text = "нажми клавишу..."
-        captureKey(function(k)
-            S.ctrlKey = k
-            S.ctrlKeyBtn.Text = "Клавиша: " .. k.Name
-            pcall(queueSave)
-            status("спам ctrl на клавише: " .. k.Name)
-        end, "ctrlCapturing", S.ctrlKeyBtn, function() return "Клавиша: " .. S.ctrlKey.Name end)
-    end)
-    bindCtrl()
-
     section("ЗАЩИТА")
     S.rowProtect = row("Иммунитет к урону и чекпоинтам", S.protectParts, function(v)
         S.protectParts = v
@@ -3377,9 +3306,12 @@ local function build()
         pcall(function() RunS:UnbindFromRenderStep("SleepDash") end)
         pcall(function() RunS:UnbindFromRenderStep("SleepCap") end)
         pcall(function() CAS:UnbindAction("SleepDash") end)
-        pcall(function() CAS:UnbindAction("SleepCtrl") end)
-        S.ctrlSpam = false
-        pcall(ctrlRelease)
+        if S.mouseSaved then
+            local m = S.mouseSaved
+            S.mouseSaved = nil
+            pcall(function() UIS.MouseIconEnabled = m.icon end)
+            pcall(function() UIS.MouseBehavior = m.behavior end)
+        end
         pcall(restoreNoclip)
         pcall(saveNow)
         if S.gradeFx then pcall(function() S.gradeFx:Destroy() end) end
@@ -3466,12 +3398,6 @@ local function applyCfg()
     end
     if S.dashKeyBtn then S.dashKeyBtn.Text = "Клавиша: " .. S.dashKey.Name end
 
-    if type(c.ctrlKey) == "string" then
-        local k = Enum.KeyCode[c.ctrlKey]
-        if k then S.ctrlKey = k end
-    end
-    if S.ctrlKeyBtn then S.ctrlKeyBtn.Text = "Клавиша: " .. S.ctrlKey.Name end
-
     if S.visJump and type(c.jumpLimit) == "number" then
         CONFIG.jumpLimit = c.jumpLimit
         S.visJump(c.jumpLimit)
@@ -3523,12 +3449,8 @@ if S.cfg then task.defer(function() pcall(applyCfg) end) end
 track(UIS.InputBegan:Connect(function(input, gp)
     if gp then return end
     if UIS:GetFocusedTextBox() then return end
-    if S.dashCapturing or S.ctrlCapturing then return end
+    if S.dashCapturing then return end
     local k = input.KeyCode
-    if k == S.ctrlKey then
-        toggleCtrl()
-        return
-    end
     if k == Enum.KeyCode.RightShift then
         setOpen()
     elseif k == Enum.KeyCode.X then
