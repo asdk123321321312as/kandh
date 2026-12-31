@@ -1,4 +1,4 @@
--- Sleepscript хуй
+-- Sleepscript
 
 print("[Sleep] старт")
 
@@ -136,7 +136,7 @@ local S = {
 
     gui = nil, shell = nil, shellScale = nil, open = false, openDeb = 0, mouseSaved = nil,
     pages = {}, tabBtns = {}, activeTab = nil,
-    categoryLabel = nil, statusLabel = nil, statusToken = 0,
+    categoryLabel = nil, statusLabel = nil, statusToken = 0, toggleBtn = nil,
 
     setHeadless = nil, setKorR = nil, setForce = nil, setBoost = nil, setInf = nil,
     setNoClip = nil, setHudRow = nil, setThird = nil, setSpeed = nil, setDash = nil,
@@ -2652,9 +2652,10 @@ local function chip(parent, text, cb)
         AutoButtonColor = false,
         ClipsDescendants = true,
         Font = Enum.Font.GothamBold,
-        TextSize = 10,
+        TextSize = 9,
         TextColor3 = TEXT,
         Text = text,
+        TextTruncate = Enum.TextTruncate.AtEnd,
         ZIndex = 7,
     }, parent)
     corner(b, 7)
@@ -2788,9 +2789,6 @@ local function setOpen(force)
     if force ~= nil then
         S.open = force
     else
-        local now = os.clock()
-        if now - (S.openDeb or 0) < 0.15 then return end
-        S.openDeb = now
         S.open = not S.open
     end
     if S.open then
@@ -3040,9 +3038,60 @@ local function build()
         ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
     })
     ENV.Sleepscript = S.gui
-    if not stealthGui(S.gui) then S.gui.Parent = LP:WaitForChild("PlayerGui") end
+    if not stealthGui(S.gui) then
+        local pg = LP:FindFirstChild("PlayerGui") or LP:WaitForChild("PlayerGui", 5)
+        if pg then S.gui.Parent = pg end
+    end
 
     pcall(ensureGrade)
+
+    -- кнопка-переключатель (создаём сразу, чтобы меню открывалось всегда)
+    local tb = create("TextButton", {
+        Size = UDim2.fromOffset(52, 20),
+        Position = UDim2.fromOffset(16, 16),
+        BackgroundColor3 = BG,
+        BackgroundTransparency = 0.15,
+        Text = "SLEEP",
+        TextColor3 = TEXT,
+        Font = Enum.Font.GothamBold,
+        TextSize = 9,
+        AutoButtonColor = false,
+        ZIndex = 60,
+    }, S.gui)
+    corner(tb, 6)
+    gradientStroke(tb, ACCENT, ACCENT2, 1)
+    S.toggleBtn = tb
+
+    local tbDrag = false
+    local tbStart = nil
+    local tbPos = nil
+    local tbMoved = 0
+    tb.InputBegan:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+            tbDrag = true
+            tbMoved = 0
+            tbStart = i.Position
+            tbPos = tb.Position
+        end
+    end)
+    track(UIS.InputChanged:Connect(function(i)
+        if not tbDrag then return end
+        if i.UserInputType ~= Enum.UserInputType.MouseMovement and i.UserInputType ~= Enum.UserInputType.Touch then return end
+        local d = i.Position - tbStart
+        if d.Magnitude > tbMoved then tbMoved = d.Magnitude end
+        local c2 = WS.CurrentCamera
+        local size = Vector2.new(1280, 720)
+        if c2 then size = c2.ViewportSize end
+        local x = math.clamp(tbPos.X.Offset + d.X, 0, math.max(size.X - tb.AbsoluteSize.X, 0))
+        local y = math.clamp(tbPos.Y.Offset + d.Y, 0, math.max(size.Y - tb.AbsoluteSize.Y, 0))
+        tb.Position = UDim2.fromOffset(x, y)
+    end))
+    track(UIS.InputEnded:Connect(function(i)
+        if i.UserInputType ~= Enum.UserInputType.MouseButton1 and i.UserInputType ~= Enum.UserInputType.Touch then return end
+        if not tbDrag then return end
+        tbDrag = false
+        if tbMoved < 5 then setOpen() end
+    end))
 
     local shell = create("Frame", {
         Position = UDim2.new(0.5, -W_SHELL / 2, 0.5, -H_SHELL / 2),
@@ -3277,8 +3326,57 @@ local function build()
         if v then status("фиксация: жёсткая") else status("фиксация: мягкая") end
     end, 30)
 
+    section("ШАПКА")
+    local accBox = chipGrid(5, 2)
+    chip(accBox, "Снять", function()
+        setAcc(0)
+        status("шапка снята")
+    end)
+    for _, a in ipairs(ACCS) do
+        local id = a.id
+        local nm = a.name
+        chip(accBox, nm, function()
+            setAcc(id)
+            status("шапка: " .. nm)
+        end)
+    end
+    S.accInfo = create("TextLabel", {
+        Size = UDim2.new(1, -2, 0, 14),
+        BackgroundTransparency = 1,
+        Font = Enum.Font.Gotham,
+        TextSize = 9,
+        TextColor3 = SUB,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        Text = "шляпа: не надета",
+        ZIndex = 7,
+    }, S.panel)
+    S.visOffset = slider("Смещение шапки", -2, 3, S.accOffsetY, function(v)
+        S.accOffsetY = v
+        pcall(syncAccPose)
+    end, 0.1, function(v) return string.format("%.1f", v) end)
+    S.visAlpha = slider("Прозрачность шапки", 0, 1, S.accAlpha, function(v)
+        S.accAlpha = v
+        pcall(applyAccAlpha)
+    end, 0.05, function(v) return string.format("%.2f", v) end)
+
     -- Движение
     S.panel = S.pages.move
+    section("СКОРОСТЬ")
+    S.setSpeed = row("Скорость", S.speedOn, function(v)
+        pcall(applySpeed, v)
+        if v then status("скорость: " .. tostring(S.speedVal)) else status("скорость: обычная") end
+    end)
+    S.visSpeed = slider("Скорость ходьбы", 16, 200, S.speedVal, function(v)
+        S.speedVal = v
+        if S.speedOn then pcall(applySpeed, true) end
+    end, 1)
+    S.setNoClip = row("Noclip", CONFIG.noclip, function(v)
+        CONFIG.noclip = v
+        pcall(setNoClip, LP.Character or myChar(), v)
+        if v then status("noclip включён") else status("noclip выключен") end
+    end)
+
     section("ПРЫЖОК")
     S.setInf = row("Бесконечный прыжок", CONFIG.infJump, function(v)
         CONFIG.infJump = v
@@ -3510,6 +3608,10 @@ if not okBuild then
     showFatal("сборка меню:\n" .. tostring(buildErr))
 end
 
+if S.shell then
+    task.defer(function() pcall(setOpen, true) end)
+end
+
 task.spawn(hudLoop)
 
 task.spawn(function()
@@ -3564,6 +3666,7 @@ local function applyCfg()
         S.speedMode = c.speedMode
         if S.paintMode then pcall(S.paintMode) end
     end
+    if type(c.speedOn) == "boolean" and S.setSpeed then pcall(S.setSpeed, c.speedOn) end
 
     if type(c.jumpMul) == "number" then
         S.jumpMul = math.clamp(c.jumpMul, 1.2, 5)
@@ -3606,6 +3709,7 @@ local function applyCfg()
     if type(c.slideOn) == "boolean" and S.setSlide then pcall(S.setSlide, c.slideOn) end
     if type(c.noclip) == "boolean" then
         CONFIG.noclip = c.noclip
+        if S.setNoClip then pcall(S.setNoClip, c.noclip) end
         pcall(setNoClip, LP.Character or myChar(), c.noclip)
     end
     if type(c.godHealth) == "boolean" and S.rowHealth then pcall(S.rowHealth, c.godHealth) end
@@ -3638,14 +3742,15 @@ end
 
 if S.cfg then task.defer(function() pcall(applyCfg) end) end
 
-track(UIS.InputBegan:Connect(function(input, gp)
-    if gp then return end
-    if UIS:GetFocusedTextBox() then return end
-    if S.dashCapturing then return end
+track(UIS.InputBegan:Connect(function(input)
     local k = input.KeyCode
     if k == Enum.KeyCode.RightShift then
         setOpen()
-    elseif k == Enum.KeyCode.X then
+        return
+    end
+    if UIS:GetFocusedTextBox() then return end
+    if S.dashCapturing then return end
+    if k == Enum.KeyCode.X then
         if S.setThird then
             S.setThird(not S.thirdPerson)
         else
