@@ -1,4 +1,4 @@
--- Sleepscript хуй
+-- Sleepscript
 
 print("[Sleep] старт")
 
@@ -2412,10 +2412,10 @@ end)
 
 -- ============================== питомец ==============================
 
-local DOG_BASE = 2.4
+local PX_BASE = 0.115
 
 local DOG = {
-    on = false, model = nil, folder = nil, parts = {}, scale = 1,
+    on = false, model = nil, folder = nil, parts = {}, scale = 1, px = PX_BASE,
     pos = Vector3.new(0, 0, 0), facing = 0, phase = 0, gait = 0,
     orbit = 0, headTurn = 0, headPitch = 0,
     idleT = 0, conn = nil, blinkT = 2, blinkPulse = 0,
@@ -2424,19 +2424,23 @@ local DOG = {
 }
 
 local DC = {
-    fur   = Color3.fromRGB(226, 190, 140),
-    furL  = Color3.fromRGB(245, 231, 205),
-    furD  = Color3.fromRGB(186, 148, 108),
-    dark  = Color3.fromRGB(30, 26, 24),
-    eye   = Color3.fromRGB(24, 18, 16),
+    fur   = Color3.fromRGB(245, 245, 245),
+    furG  = Color3.fromRGB(203, 203, 203),
+    furD  = Color3.fromRGB(160, 160, 160),
+    dark  = Color3.fromRGB(24, 24, 24),
+    eye   = Color3.fromRGB(18, 18, 18),
     shine = Color3.fromRGB(255, 255, 255),
-    collar = Color3.fromRGB(206, 52, 56),
-    gold  = Color3.fromRGB(240, 198, 80),
-    pink  = Color3.fromRGB(240, 138, 158),
+    collar = Color3.fromRGB(196, 46, 50),
+    gold  = Color3.fromRGB(238, 196, 78),
+    pink  = Color3.fromRGB(234, 148, 168),
 }
 
+local function dogPx()
+    return PX_BASE * (DOG.scale or 1)
+end
+
 local function dogS()
-    return DOG_BASE * (DOG.scale or 1)
+    return 16 * dogPx()
 end
 
 local function lerpAngle(a, b, t)
@@ -2459,12 +2463,13 @@ local function dogBuild()
     DOG.model = m
     table.clear(DOG.parts)
 
-    local S0 = dogS()
+    local u = dogPx()
+    DOG.px = u
 
-    local function add(name, size, color, mesh, trans)
+    local function add(name, size, color, trans)
         local p = Instance.new("Part")
         p.Name = name
-        p.Size = size * S0
+        p.Size = size * u
         p.Color = color
         p.Material = Enum.Material.SmoothPlastic
         p.Anchored = true
@@ -2475,161 +2480,127 @@ local function dogBuild()
         p.Transparency = trans or 0
         p.TopSurface = Enum.SurfaceType.Smooth
         p.BottomSurface = Enum.SurfaceType.Smooth
-        if mesh then
-            local sm = Instance.new("SpecialMesh", p)
-            sm.MeshType = mesh
-        end
         p.Parent = m
         DOG.parts[name] = p
         return p
     end
 
-    add("chest", Vector3.new(0.62, 0.58, 0.66), DC.fur, Enum.MeshType.Sphere)
-    add("belly", Vector3.new(0.56, 0.52, 0.86), DC.fur, Enum.MeshType.Sphere)
-    add("rump", Vector3.new(0.6, 0.56, 0.58), DC.fur, Enum.MeshType.Sphere)
-    add("chestFur", Vector3.new(0.44, 0.4, 0.3), DC.furL, Enum.MeshType.Sphere)
-    add("backFur", Vector3.new(0.34, 0.14, 0.62), DC.furD, Enum.MeshType.Sphere)
-    add("neck", Vector3.new(0.34, 0.4, 0.34), DC.fur, Enum.MeshType.Sphere)
-    add("head", Vector3.new(0.5, 0.48, 0.5), DC.fur, Enum.MeshType.Sphere)
-    add("skull", Vector3.new(0.4, 0.28, 0.36), DC.furL, Enum.MeshType.Sphere)
-    add("muzzle", Vector3.new(0.3, 0.22, 0.36), DC.furL, Enum.MeshType.Sphere)
-    add("bridge", Vector3.new(0.16, 0.12, 0.3), DC.fur, Enum.MeshType.Sphere)
-    add("nose", Vector3.new(0.14, 0.11, 0.1), DC.dark, Enum.MeshType.Sphere)
-    add("mouth", Vector3.new(0.18, 0.04, 0.12), DC.dark)
-    add("tongue", Vector3.new(0.13, 0.04, 0.22), DC.pink, Enum.MeshType.Sphere)
-    add("eyeL", Vector3.new(0.1, 0.11, 0.08), DC.eye, Enum.MeshType.Sphere)
-    add("eyeR", Vector3.new(0.1, 0.11, 0.08), DC.eye, Enum.MeshType.Sphere)
-    add("shineL", Vector3.new(0.04, 0.04, 0.03), DC.shine, Enum.MeshType.Sphere)
-    add("shineR", Vector3.new(0.04, 0.04, 0.03), DC.shine, Enum.MeshType.Sphere)
-    add("lidL", Vector3.new(0.13, 0.09, 0.08), DC.fur, Enum.MeshType.Sphere)
-    add("lidR", Vector3.new(0.13, 0.09, 0.08), DC.fur, Enum.MeshType.Sphere)
-    add("browL", Vector3.new(0.1, 0.05, 0.1), DC.furD, Enum.MeshType.Sphere)
-    add("browR", Vector3.new(0.1, 0.05, 0.1), DC.furD, Enum.MeshType.Sphere)
-    add("cheekL", Vector3.new(0.16, 0.18, 0.16), DC.furL, Enum.MeshType.Sphere)
-    add("cheekR", Vector3.new(0.16, 0.18, 0.16), DC.furL, Enum.MeshType.Sphere)
-    add("earL1", Vector3.new(0.16, 0.2, 0.08), DC.furD)
-    add("earL2", Vector3.new(0.14, 0.18, 0.06), DC.furD)
-    add("earR1", Vector3.new(0.16, 0.2, 0.08), DC.furD)
-    add("earR2", Vector3.new(0.14, 0.18, 0.06), DC.furD)
-    add("collar", Vector3.new(0.46, 0.11, 0.46), DC.collar)
-    add("tag", Vector3.new(0.1, 0.1, 0.04), DC.gold, Enum.MeshType.Sphere)
-    add("tail1", Vector3.new(0.15, 0.22, 0.15), DC.fur, Enum.MeshType.Sphere)
-    add("tail2", Vector3.new(0.14, 0.2, 0.14), DC.fur, Enum.MeshType.Sphere)
-    add("tail3", Vector3.new(0.12, 0.18, 0.12), DC.furL, Enum.MeshType.Sphere)
-    add("tail4", Vector3.new(0.1, 0.16, 0.1), DC.furL, Enum.MeshType.Sphere)
+    add("body", Vector3.new(6, 6, 16), DC.fur)
+    add("backStripe", Vector3.new(5.8, 0.8, 12), DC.furG)
+    add("bellyPatch", Vector3.new(5.8, 0.8, 11), DC.furG)
+    add("head", Vector3.new(6, 6, 6), DC.fur)
+    add("headPatch", Vector3.new(5.8, 0.8, 5.4), DC.furG)
+    add("snout", Vector3.new(3, 3, 4), DC.fur)
+    add("snoutTop", Vector3.new(2.8, 0.7, 3.8), DC.furG)
+    add("nose", Vector3.new(1.4, 1.2, 1), DC.dark)
+    add("mouth", Vector3.new(2.4, 0.6, 0.8), DC.dark)
+    add("tongue", Vector3.new(1.8, 0.5, 2.4), DC.pink)
+    add("eyeL", Vector3.new(1, 1, 0.3), DC.eye)
+    add("eyeR", Vector3.new(1, 1, 0.3), DC.eye)
+    add("shineL", Vector3.new(0.45, 0.45, 0.2), DC.shine)
+    add("shineR", Vector3.new(0.45, 0.45, 0.2), DC.shine)
+    add("earL", Vector3.new(2, 3, 1), DC.fur)
+    add("earR", Vector3.new(2, 3, 1), DC.fur)
+    add("earInnerL", Vector3.new(1.4, 2, 0.4), DC.pink)
+    add("earInnerR", Vector3.new(1.4, 2, 0.4), DC.pink)
+    add("collar", Vector3.new(6.5, 1.2, 6.5), DC.collar)
+    add("tag", Vector3.new(1.2, 1.2, 0.4), DC.gold)
+    add("tail1", Vector3.new(3, 6, 3), DC.fur)
+    add("tail2", Vector3.new(2.4, 5, 2.4), DC.furD)
     for _, s in ipairs({ "L", "R" }) do
-        add("legUF" .. s, Vector3.new(0.15, 0.26, 0.15), DC.fur)
-        add("legLF" .. s, Vector3.new(0.13, 0.24, 0.13), DC.furD)
-        add("pawF" .. s, Vector3.new(0.17, 0.1, 0.22), DC.furL, Enum.MeshType.Sphere)
-        add("legUB" .. s, Vector3.new(0.17, 0.26, 0.17), DC.fur)
-        add("legLB" .. s, Vector3.new(0.14, 0.24, 0.14), DC.furD)
-        add("pawB" .. s, Vector3.new(0.18, 0.1, 0.23), DC.furL, Enum.MeshType.Sphere)
+        add("legF" .. s, Vector3.new(3, 8, 3), DC.fur)
+        add("pawF" .. s, Vector3.new(3, 1.4, 3), DC.furD)
+        add("legB" .. s, Vector3.new(3, 8, 3), DC.fur)
+        add("pawB" .. s, Vector3.new(3, 1.4, 3), DC.furD)
     end
 end
 
 local function dogPose()
     if not DOG.model then return end
-    local S0 = dogS()
+    local u = DOG.px or dogPx()
     local gait = DOG.gait
     local sit, lie, sniff, roll, look, hop = DOG.sitAmt, DOG.lieAmt, DOG.sniffAmt, DOG.rollAmt, DOG.lookAmt, DOG.hopAmt
 
-    local hopY = math.abs(math.sin(os.clock() * 7)) * hop * 0.3
-    local bob = math.abs(math.sin(DOG.phase * 2)) * gait * 0.045
-    local breath = math.sin(os.clock() * 1.7) * 0.012
+    local hopY = math.abs(math.sin(os.clock() * 7)) * hop * 1.4 * u
+    local bob = math.abs(math.sin(DOG.phase * 2)) * gait * 0.5 * u
+    local breath = math.sin(os.clock() * 1.7) * 0.12 * u
 
-    local base = CFrame.new(DOG.pos + Vector3.new(0, hopY * S0, 0))
+    local base = CFrame.new(DOG.pos + Vector3.new(0, hopY, 0))
         * CFrame.Angles(0, DOG.facing, 0)
         * CFrame.Angles(0, 0, math.pi * roll)
 
-    local lift = -0.18 * sit - 0.3 * lie - 0.04 * sniff
-    local pitch = -0.28 * sit + 0.02 * lie + 0.2 * sniff
+    local standY = 11 * u
+    local lift = -4.2 * u * sit - 6.5 * u * lie - 1 * u * sniff
+    local pitch = -0.6 * sit + 0.05 * lie + 0.3 * sniff
 
-    local body = base * CFrame.new(0, (0.62 + lift + bob + breath) * S0, 0) * CFrame.Angles(pitch, 0, 0)
+    local body = base * CFrame.new(0, standY + lift + bob + breath, 0) * CFrame.Angles(pitch, 0, 0)
 
-    local headPivot = body * CFrame.new(0, 0.05 * S0, 0.44 * S0)
-        * CFrame.Angles(-0.08 + DOG.headPitch + 0.5 * sniff, DOG.headTurn + math.sin(os.clock() * 3) * 0.2 * look, 0)
-    local head = headPivot * CFrame.new(0, 0.16 * S0, 0.28 * S0)
+    local headPivot = body * CFrame.new(0, 2 * u, 9 * u)
+        * CFrame.Angles(-0.1 + DOG.headPitch + 0.55 * sniff, DOG.headTurn + math.sin(os.clock() * 3) * 0.25 * look, 0)
+    local head = headPivot * CFrame.new(0, 1.5 * u, 2.5 * u)
 
     local function put(name, cf)
         local p = DOG.parts[name]
         if p then p.CFrame = cf end
     end
 
-    put("chest", body * CFrame.new(0, 0, 0.2 * S0))
-    put("belly", body * CFrame.new(0, -0.04 * S0, 0))
-    put("rump", body * CFrame.new(0, 0, -0.26 * S0))
-    put("chestFur", body * CFrame.new(0, -0.13 * S0, 0.42 * S0))
-    put("backFur", body * CFrame.new(0, 0.16 * S0, -0.06 * S0))
-    put("neck", body * CFrame.new(0, 0.08 * S0, 0.42 * S0) * CFrame.Angles(pitch * 0.4, 0, 0))
-    put("collar", body * CFrame.new(0, 0.14 * S0, 0.4 * S0))
-    put("tag", body * CFrame.new(0, 0.01 * S0, 0.46 * S0))
+    put("body", body)
+    put("backStripe", body * CFrame.new(0, 2.9 * u, -1 * u))
+    put("bellyPatch", body * CFrame.new(0, -2.9 * u, 1 * u))
+    put("collar", body * CFrame.new(0, 0.6 * u, 7.5 * u))
+    put("tag", body * CFrame.new(0, -1.1 * u, 8.7 * u))
 
     put("head", head)
-    put("skull", head * CFrame.new(0, 0.11 * S0, -0.03 * S0))
-    put("cheekL", head * CFrame.new(-0.16 * S0, -0.08 * S0, 0.1 * S0))
-    put("cheekR", head * CFrame.new(0.16 * S0, -0.08 * S0, 0.1 * S0))
-    put("muzzle", head * CFrame.new(0, -0.11 * S0, 0.26 * S0))
-    put("bridge", head * CFrame.new(0, -0.02 * S0, 0.24 * S0))
-    put("nose", head * CFrame.new(0, -0.09 * S0, 0.44 * S0))
-    put("mouth", head * CFrame.new(0, -0.18 * S0, 0.3 * S0))
+    put("headPatch", head * CFrame.new(0, 2.9 * u, -0.2 * u))
+    put("snout", head * CFrame.new(0, -1.2 * u, 4.2 * u))
+    put("snoutTop", head * CFrame.new(0, 0.2 * u, 4.1 * u))
+    put("nose", head * CFrame.new(0, -1.2 * u, 6.5 * u))
+    put("mouth", head * CFrame.new(0, -2.5 * u, 5.2 * u))
 
     local blink = DOG.blinkPulse > 0 and 1 or 0
-    local lid = (blink * 0.1 + lie * 0.05) * S0
-    put("eyeL", head * CFrame.new(-0.14 * S0, 0.05 * S0, 0.2 * S0))
-    put("eyeR", head * CFrame.new(0.14 * S0, 0.05 * S0, 0.2 * S0))
-    put("shineL", head * CFrame.new(-0.17 * S0, 0.08 * S0, 0.24 * S0))
-    put("shineR", head * CFrame.new(0.17 * S0, 0.08 * S0, 0.24 * S0))
-    put("lidL", head * CFrame.new(-0.14 * S0, 0.11 * S0 - lid, 0.21 * S0))
-    put("lidR", head * CFrame.new(0.14 * S0, 0.11 * S0 - lid, 0.21 * S0))
-    put("browL", head * CFrame.new(-0.13 * S0, 0.17 * S0, 0.18 * S0))
-    put("browR", head * CFrame.new(0.13 * S0, 0.17 * S0, 0.18 * S0))
+    local lid = (blink * 0.8 + lie * 0.5) * u
+    put("eyeL", head * CFrame.new(-1.7 * u, 0.5 * u, 3.05 * u))
+    put("eyeR", head * CFrame.new(1.7 * u, 0.5 * u, 3.05 * u))
+    put("shineL", head * CFrame.new(-1.9 * u, 0.8 * u, 3.15 * u))
+    put("shineR", head * CFrame.new(1.9 * u, 0.8 * u, 3.15 * u))
 
-    local earSwing = math.sin(os.clock() * 4 + gait * 3) * (0.08 + gait * 0.12)
-    local earDrop = 0.18 + lie * 0.5
-    local eL = head * CFrame.new(-0.16 * S0, 0.16 * S0, -0.02 * S0) * CFrame.Angles(-0.1, 0, earDrop + earSwing)
-    put("earL1", eL * CFrame.new(0, 0.1 * S0, 0))
-    put("earL2", eL * CFrame.new(0, 0.24 * S0, 0) * CFrame.Angles(0.2, 0, 0.2))
-    local eR = head * CFrame.new(0.16 * S0, 0.16 * S0, -0.02 * S0) * CFrame.Angles(-0.1, 0, -earDrop - earSwing)
-    put("earR1", eR * CFrame.new(0, 0.1 * S0, 0))
-    put("earR2", eR * CFrame.new(0, 0.24 * S0, 0) * CFrame.Angles(0.2, 0, -0.2))
+    local earFlick = math.sin(os.clock() * 5 + gait * 4) * (0.06 + gait * 0.1)
+    local earTilt = 0.12 + lie * 0.4 + earFlick
+    put("earL", head * CFrame.new(-1.9 * u, 3.6 * u, -0.4 * u) * CFrame.Angles(0, 0, earTilt))
+    put("earR", head * CFrame.new(1.9 * u, 3.6 * u, -0.4 * u) * CFrame.Angles(0, 0, -earTilt))
+    put("earInnerL", head * CFrame.new(-1.9 * u, 3.6 * u, 0.2 * u) * CFrame.Angles(0, 0, earTilt))
+    put("earInnerR", head * CFrame.new(1.9 * u, 3.6 * u, 0.2 * u) * CFrame.Angles(0, 0, -earTilt))
 
-    local tongueOut = math.clamp(gait * 0.5 + lie * 0.3 + hop * 1.4, 0, 1)
+    local tongueOut = math.clamp(gait * 0.55 + lie * 0.3 + hop * 1.4, 0, 1)
     local tongue = DOG.parts.tongue
     if tongue then
-        tongue.Transparency = 1 - tongueOut * 0.92
-        put("tongue", head * CFrame.new(0, -0.19 * S0 - tongueOut * 0.05 * S0, 0.32 * S0 + tongueOut * 0.08 * S0) * CFrame.Angles(0.5 * tongueOut, 0, 0))
+        tongue.Transparency = 1 - tongueOut * 0.9
+        put("tongue", head * CFrame.new(0, -2.9 * u - lid * 0.1, 6.1 * u + tongueOut * 0.8 * u) * CFrame.Angles(0.5 * tongueOut, 0, 0))
     end
 
-    local wag = math.sin(os.clock() * (5 + gait * 9 + hop * 6)) * (0.3 + gait * 0.35)
-    local t0 = body * CFrame.new(0, 0.12 * S0, -0.42 * S0) * CFrame.Angles(-0.95 + lie * 0.5, wag, 0)
-    put("tail1", t0 * CFrame.new(0, 0.1 * S0, 0))
-    put("tail2", t0 * CFrame.new(0, 0.22 * S0, 0) * CFrame.Angles(wag * 0.35, 0, 0))
-    put("tail3", t0 * CFrame.new(0, 0.33 * S0, 0) * CFrame.Angles(wag * 0.6, 0, 0))
-    put("tail4", t0 * CFrame.new(0, 0.43 * S0, 0) * CFrame.Angles(wag * 0.8, 0, 0))
+    local wag = math.sin(os.clock() * (6 + gait * 9 + hop * 6)) * (0.4 + gait * 0.45)
+    local tailLift = -0.45 + lie * 0.4 + gait * 0.5 + sit * 0.5
+    local tailRoot = body * CFrame.new(0, 2.2 * u, -8.2 * u) * CFrame.Angles(tailLift, wag, 0)
+    put("tail1", tailRoot * CFrame.new(0, -3 * u, 0) * CFrame.Angles(wag * 0.3, 0, 0))
+    put("tail2", tailRoot * CFrame.new(0, -8 * u, 0) * CFrame.Angles(wag * 0.5, 0, 0))
 
-    local function leg(side, front, ph)
-        local x = (side == "L") and -0.2 or 0.2
-        local z = front and 0.36 or -0.36
-        local hip = body * CFrame.new(x * S0, -0.2 * S0, z * S0)
-        local s = math.sin(DOG.phase + ph)
-        local swing = s * gait * 0.6
-        local lift2 = math.max(0, s) * gait
-        local baseF = 0.05 * sit - 1.15 * lie
-        local baseB = -0.95 * sit + 1.05 * lie
-        local b0 = front and baseF or baseB
-        local up = hip * CFrame.Angles(b0 + swing, 0, 0)
-        local tag = front and "F" or "B"
-        put("legU" .. tag .. side, up * CFrame.new(0, -0.13 * S0, 0))
-        local kneeBend = -0.25 - lift2 * 0.9 + (front and 0.25 or -0.3) * (1 - lie)
-        local low = up * CFrame.new(0, -0.24 * S0, 0) * CFrame.Angles(kneeBend, 0, 0)
-        put("legL" .. tag .. side, low * CFrame.new(0, -0.11 * S0, 0))
-        put("paw" .. tag .. side, low * CFrame.new(0, -0.21 * S0, 0.02 * S0))
+    local function leg(name, x, z, ang)
+        local hip = body * CFrame.new(x * u, -3 * u, z * u)
+        local cf = hip * CFrame.Angles(ang, 0, 0)
+        put(name, cf * CFrame.new(0, -4 * u, 0))
+        put(name:gsub("leg", "paw"), cf * CFrame.new(0, -8.7 * u, 0))
     end
 
-    leg("L", true, 0)
-    leg("R", true, math.pi)
-    leg("L", false, math.pi)
-    leg("R", false, 0)
+    local sw = math.sin(DOG.phase)
+    local sw2 = math.sin(DOG.phase + math.pi)
+    local swing = gait * 0.55
+    local frontBase = 0.05 * sit - 0.85 * lie
+    local backBase = -1.35 * sit + 1.0 * lie
+
+    leg("legFL", -1.6, 5, frontBase + sw * swing)
+    leg("legFR", 1.6, 5, frontBase + sw2 * swing)
+    leg("legBL", -1.6, -5, backBase + sw2 * swing)
+    leg("legBR", 1.6, -5, backBase + sw * swing)
 end
 
 local function groundAt(from)
