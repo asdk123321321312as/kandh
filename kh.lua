@@ -1,4 +1,4 @@
--- Sleepscript хуй
+-- Sleepscript
 
 print("[Sleep] старт")
 
@@ -128,14 +128,17 @@ local S = {
 
     gradeFx = nil, bright = 0, contrast = 0, gamma = 1,
 
-    fogOn = false, fogStart = 0, fogEnd = 600, fogColor = Color3.fromRGB(180, 180, 190),
+    fogOn = false, fogStart = 0, fogEnd = 600, fogColor = Color3.fromRGB(180, 180, 190), fogSaved = nil,
 
     landMode = "off", landCount = 14,
+    circleMode = "off", circleSize = 1,
 
     trailOn = false, trailMode = "neon", trailWidth = 1, trailLife = 0.45,
     trail = nil, trailAtt = {}, trailRainbow = 0,
 
-    dogOn = false,
+    headMode = "off", headSize = 1,
+
+    dogOn = false, playerSit = false, idleT = 0,
 
     hudOn = false, hudFrame = nil, hudFps = nil, hudPing = nil, hudPos = nil,
 
@@ -152,7 +155,7 @@ local S = {
 
     visOffset = nil, visAlpha = nil, visSpeed = nil, visDashDist = nil, visDashCool = nil,
     visJump = nil, visFov = nil, visCap = nil, paintMode = nil,
-    visFogD = nil, visFogS = nil, visLandN = nil, visTrailW = nil, visTrailL = nil,
+    visFogD = nil, visFogS = nil, visLandN = nil, visTrailW = nil, visTrailL = nil, visHeadSize = nil,
 
     cfg = nil,
 
@@ -262,12 +265,17 @@ local function saveNow()
         fogOn = S.fogOn,
         fogStart = S.fogStart,
         fogEnd = S.fogEnd,
+        fogColor = { S.fogColor.R, S.fogColor.G, S.fogColor.B },
         landMode = S.landMode,
         landCount = S.landCount,
+        circleMode = S.circleMode,
+        circleSize = S.circleSize,
         trailOn = S.trailOn,
         trailMode = S.trailMode,
         trailWidth = S.trailWidth,
         trailLife = S.trailLife,
+        headMode = S.headMode,
+        headSize = S.headSize,
         dogOn = S.dogOn,
     }
     local ok, data = pcall(function() return game:GetService("HttpService"):JSONEncode(c) end)
@@ -1841,9 +1849,11 @@ local function applySky(mode)
     Lighting.Ambient = S.skyAmbient
     Lighting.OutdoorAmbient = S.skyOutdoor
     Lighting.Brightness = S.skyBrightness
-    Lighting.FogColor = S.skyTint
-    Lighting.FogStart = 0
-    Lighting.FogEnd = S.skyFog
+    if not S.fogOn then
+        Lighting.FogColor = S.skyTint
+        Lighting.FogStart = 0
+        Lighting.FogEnd = S.skyFog
+    end
 end
 
 local function syncSky()
@@ -1856,6 +1866,7 @@ local function syncSky()
         end
         if S.ourSky.StarCount ~= S.skyStars then S.ourSky.StarCount = S.skyStars end
     end
+    if S.fogOn then return end
     if Lighting.FogEnd ~= S.skyFog then Lighting.FogEnd = S.skyFog end
     if Lighting.FogColor ~= S.skyTint then Lighting.FogColor = S.skyTint end
     if Lighting.Ambient ~= S.skyAmbient then Lighting.Ambient = S.skyAmbient end
@@ -1872,27 +1883,112 @@ end))
 
 -- ============================== туман ==============================
 
+local function fogCapture()
+    if S.fogSaved then return end
+    local at = Lighting:FindFirstChildOfClass("Atmosphere")
+    S.fogSaved = {
+        start = Lighting.FogStart,
+        finish = Lighting.FogEnd,
+        color = Lighting.FogColor,
+        atm = at,
+        density = at and at.Density or nil,
+        haze = at and at.Haze or nil,
+    }
+    if at then
+        pcall(function() at.Density = 0 end)
+        pcall(function() at.Haze = 0 end)
+    end
+end
+
+local function fogRestore()
+    local s = S.fogSaved
+    S.fogSaved = nil
+    if not s then return end
+    pcall(function()
+        Lighting.FogStart = s.start
+        Lighting.FogEnd = s.finish
+        Lighting.FogColor = s.color
+    end)
+    if s.atm and s.atm.Parent then
+        if s.density then pcall(function() s.atm.Density = s.density end) end
+        if s.haze then pcall(function() s.atm.Haze = s.haze end) end
+    end
+end
+
 local function applyFog()
     if not S.fogOn then return end
+    fogCapture()
     Lighting.FogStart = S.fogStart
     Lighting.FogEnd = math.max(S.fogEnd, S.fogStart + 8)
     Lighting.FogColor = S.fogColor
 end
 
+track(RunS.RenderStepped:Connect(function()
+    if not S.fogOn then return end
+    local at = Lighting:FindFirstChildOfClass("Atmosphere")
+    if at then
+        if at.Density ~= 0 then at.Density = 0 end
+        if at.Haze ~= 0 then at.Haze = 0 end
+    end
+    if Lighting.FogStart ~= S.fogStart then Lighting.FogStart = S.fogStart end
+    local want = math.max(S.fogEnd, S.fogStart + 8)
+    if Lighting.FogEnd ~= want then Lighting.FogEnd = want end
+    if Lighting.FogColor ~= S.fogColor then Lighting.FogColor = S.fogColor end
+end))
+
 -- ============================== частицы приземления ==============================
 
+local SPARK = "rbxasset://textures/particles/sparkles_main.dds"
+local SMOKE = "rbxasset://textures/particles/smoke_main.dds"
+local FIRE  = "rbxasset://textures/particles/fire_main.dds"
+
 local LAND_STYLES = {
-    hearts   = { tex = "rbxassetid://5154579797", a = Color3.fromRGB(255, 110, 170), b = Color3.fromRGB(255, 205, 225), s1 = 0.9,  s2 = 0.25, sp = NumberRange.new(7, 14),  life = NumberRange.new(0.7, 1.2),  grav = -12, light = 0.35 },
-    stars    = { tex = "rbxasset://textures/particles/sparkles_main.dds", a = Color3.fromRGB(255, 240, 160), b = Color3.fromRGB(255, 200, 90), s1 = 0.7, s2 = 0.15, sp = NumberRange.new(9, 17), life = NumberRange.new(0.5, 0.9), grav = -18, light = 0.8 },
-    sparks   = { tex = "rbxasset://textures/particles/sparkles_main.dds", a = ACCENT2, b = ACCENT, s1 = 0.55, s2 = 0.1, sp = NumberRange.new(10, 20), life = NumberRange.new(0.35, 0.7), grav = -22, light = 0.9 },
-    smoke    = { tex = "rbxasset://textures/particles/smoke_main.dds", a = Color3.fromRGB(210, 210, 215), b = Color3.fromRGB(150, 150, 160), s1 = 1.2, s2 = 2.2, sp = NumberRange.new(3, 7), life = NumberRange.new(0.8, 1.5), grav = 3, light = 0 },
-    fire     = { tex = "rbxasset://textures/particles/fire_main.dds", a = Color3.fromRGB(255, 190, 80), b = Color3.fromRGB(255, 90, 40), s1 = 0.9, s2 = 0.15, sp = NumberRange.new(6, 13), life = NumberRange.new(0.4, 0.85), grav = 14, light = 1 },
-    snow     = { tex = "rbxasset://textures/particles/sparkles_main.dds", a = Color3.fromRGB(255, 255, 255), b = Color3.fromRGB(200, 225, 255), s1 = 0.45, s2 = 0.2, sp = NumberRange.new(4, 9), life = NumberRange.new(1, 1.7), grav = -5, light = 0.2 },
-    confetti = { tex = "rbxasset://textures/particles/sparkles_main.dds", a = PINK, b = ACCENT, s1 = 0.5, s2 = 0.2, sp = NumberRange.new(11, 19), life = NumberRange.new(0.7, 1.3), grav = -16, light = 0.6 },
+    hearts   = { tex = "rbxassetid://5154579797", a = Color3.fromRGB(255, 105, 170), b = Color3.fromRGB(255, 210, 230), s1 = 1.0, s2 = 0.3,  sp = NumberRange.new(7, 14),  life = NumberRange.new(0.8, 1.3),  grav = -12, light = 0.5 },
+    stars    = { tex = SPARK, a = Color3.fromRGB(255, 245, 170), b = Color3.fromRGB(255, 200, 80),  s1 = 0.85, s2 = 0.2, sp = NumberRange.new(9, 17),  life = NumberRange.new(0.5, 0.9),  grav = -18, light = 0.9 },
+    sparks   = { tex = SPARK, a = ACCENT2, b = ACCENT, s1 = 0.6, s2 = 0.15, sp = NumberRange.new(11, 21), life = NumberRange.new(0.35, 0.7), grav = -22, light = 1 },
+    smoke    = { tex = SMOKE, a = Color3.fromRGB(215, 215, 222), b = Color3.fromRGB(140, 140, 150), s1 = 1.3, s2 = 2.4, sp = NumberRange.new(3, 7),   life = NumberRange.new(0.9, 1.6),  grav = 3,   light = 0 },
+    fire     = { tex = FIRE,  a = Color3.fromRGB(255, 195, 90), b = Color3.fromRGB(255, 80, 35),  s1 = 1.0, s2 = 0.2, sp = NumberRange.new(6, 13),  life = NumberRange.new(0.45, 0.9), grav = 16,  light = 1 },
+    snow     = { tex = SPARK, a = Color3.fromRGB(255, 255, 255), b = Color3.fromRGB(195, 225, 255), s1 = 0.5, s2 = 0.22, sp = NumberRange.new(4, 9),  life = NumberRange.new(1.1, 1.9),  grav = -5,  light = 0.3 },
+    confetti = { tex = SPARK, a = PINK, b = ACCENT, s1 = 0.55, s2 = 0.2, sp = NumberRange.new(12, 20), life = NumberRange.new(0.8, 1.4), grav = -16, light = 0.7 },
+    bubbles  = { tex = SMOKE, a = Color3.fromRGB(140, 205, 255), b = Color3.fromRGB(210, 240, 255), s1 = 0.5, s2 = 0.9, sp = NumberRange.new(4, 9), life = NumberRange.new(1.0, 1.7), grav = 6, light = 0.4 },
+    leaves   = { tex = SPARK, a = Color3.fromRGB(120, 200, 110), b = Color3.fromRGB(220, 190, 90), s1 = 0.7, s2 = 0.3, sp = NumberRange.new(5, 10), life = NumberRange.new(1.0, 1.8), grav = -7, light = 0.2 },
+    glitch   = { tex = SPARK, a = Color3.fromRGB(120, 255, 220), b = Color3.fromRGB(200, 90, 255), s1 = 0.5, s2 = 0.1, sp = NumberRange.new(14, 24), life = NumberRange.new(0.25, 0.55), grav = 0, light = 1 },
+    blood    = { tex = FIRE,  a = Color3.fromRGB(190, 20, 25), b = Color3.fromRGB(90, 5, 10), s1 = 0.75, s2 = 0.2, sp = NumberRange.new(8, 15), life = NumberRange.new(0.5, 0.95), grav = -20, light = 0.4 },
+    gold     = { tex = SPARK, a = Color3.fromRGB(255, 225, 120), b = Color3.fromRGB(210, 150, 40), s1 = 0.7, s2 = 0.18, sp = NumberRange.new(10, 18), life = NumberRange.new(0.6, 1.0), grav = -14, light = 1 },
 }
 
+local LAND_LIST = {
+    { t = "Выкл",     k = "off" },
+    { t = "Сердечки", k = "hearts" },
+    { t = "Звёзды",   k = "stars" },
+    { t = "Искры",    k = "sparks" },
+    { t = "Дым",      k = "smoke" },
+    { t = "Огонь",    k = "fire" },
+    { t = "Снег",     k = "snow" },
+    { t = "Конфетти", k = "confetti" },
+    { t = "Пузыри",   k = "bubbles" },
+    { t = "Листья",   k = "leaves" },
+    { t = "Глитч",    k = "glitch" },
+    { t = "Кровь",    k = "blood" },
+    { t = "Золото",   k = "gold" },
+    { t = "Случайно", k = "random" },
+}
+
+local function pickLand()
+    local k = S.landMode
+    if k == "random" then
+        local pool = {}
+        for _, e in ipairs(LAND_LIST) do
+            if e.k ~= "off" and e.k ~= "random" then table.insert(pool, e.k) end
+        end
+        return pool[math.random(#pool)]
+    end
+    return k
+end
+
 local function landBurst(pos)
-    local st = LAND_STYLES[S.landMode]
+    local key = pickLand()
+    local st = LAND_STYLES[key]
     if not st then return end
     local holder = Instance.new("Part")
     holder.Name = "SleepLandFx"
@@ -1903,7 +1999,7 @@ local function landBurst(pos)
     holder.CastShadow = false
     holder.Transparency = 1
     holder.Size = Vector3.new(0.2, 0.2, 0.2)
-    holder.CFrame = CFrame.new(pos + Vector3.new(0, 0.2, 0))
+    holder.CFrame = CFrame.new(pos + Vector3.new(0, 0.25, 0))
     holder:SetAttribute("SleepGrade", true)
     holder.Parent = WS
 
@@ -1918,21 +2014,21 @@ local function landBurst(pos)
     })
     pe.Size = NumberSequence.new({
         NumberSequenceKeypoint.new(0, st.s1),
-        NumberSequenceKeypoint.new(0.6, st.s1 * 0.8),
+        NumberSequenceKeypoint.new(0.6, st.s1 * 0.85),
         NumberSequenceKeypoint.new(1, st.s2),
     })
     pe.Transparency = NumberSequence.new({
-        NumberSequenceKeypoint.new(0, 0.1),
-        NumberSequenceKeypoint.new(0.7, 0.35),
+        NumberSequenceKeypoint.new(0, 0.05),
+        NumberSequenceKeypoint.new(0.7, 0.3),
         NumberSequenceKeypoint.new(1, 1),
     })
     pe.Speed = st.sp
     pe.Lifetime = st.life
-    pe.SpreadAngle = Vector2.new(45, 45)
+    pe.SpreadAngle = Vector2.new(55, 55)
     pe.Acceleration = Vector3.new(0, st.grav, 0)
-    pe.Drag = 2.5
+    pe.Drag = 2.2
     pe.Rotation = NumberRange.new(0, 360)
-    pe.RotSpeed = NumberRange.new(-120, 120)
+    pe.RotSpeed = NumberRange.new(-160, 160)
     pe.LightEmission = st.light
     pe.Rate = 0
     pe.Enabled = true
@@ -1940,7 +2036,182 @@ local function landBurst(pos)
     pe.Parent = att
 
     pe:Emit(math.max(1, math.floor(S.landCount or 14)))
-    task.delay(2.4, function() pcall(function() holder:Destroy() end) end)
+    task.delay(2.6, function() pcall(function() holder:Destroy() end) end)
+end
+
+-- ============================== круги при приземлении ==============================
+
+local CIRCLE_LIST = {
+    { t = "Выкл",         k = "off" },
+    { t = "Неон",         k = "neon" },
+    { t = "Радуга",       k = "rainbow" },
+    { t = "Сатанинский",  k = "satan" },
+    { t = "Звезда",       k = "hex" },
+    { t = "Руны",         k = "runes" },
+    { t = "Пиксель",      k = "pixel" },
+    { t = "Двойной",      k = "double" },
+    { t = "Пульс",        k = "pulse" },
+    { t = "Лёд",          k = "ice" },
+    { t = "Огонь",        k = "fire" },
+    { t = "Пустота",      k = "void" },
+    { t = "Случайный",    k = "random" },
+}
+
+local function circleFx(pos, mode)
+    if mode == "off" then return end
+    if mode == "random" then
+        local pool = {}
+        for _, e in ipairs(CIRCLE_LIST) do
+            if e.k ~= "off" and e.k ~= "random" then table.insert(pool, e.k) end
+        end
+        mode = pool[math.random(#pool)]
+    end
+
+    local folder = Instance.new("Folder")
+    folder.Name = "SleepCircle"
+    folder.Parent = WS
+    local base = CFrame.new(pos + Vector3.new(0, 0.08, 0))
+    local parts = {}
+    local R = 3.4 * (S.circleSize or 1)
+
+    local function seg(cf, size, color)
+        local p = Instance.new("Part")
+        p.Anchored = true
+        p.CanCollide = false
+        p.CanQuery = false
+        p.CanTouch = false
+        p.CastShadow = false
+        p.Material = Enum.Material.Neon
+        p.Color = color
+        p.Size = size
+        p.CFrame = base * cf
+        p.TopSurface = Enum.SurfaceType.Smooth
+        p.BottomSurface = Enum.SurfaceType.Smooth
+        p:SetAttribute("SleepGrade", true)
+        p.Parent = folder
+        table.insert(parts, { p = p, cf = cf, size = size })
+    end
+
+    local function ring(r, count, color, thick, lift)
+        for i = 0, count - 1 do
+            local a = (i / count) * math.pi * 2
+            local len = (2 * math.pi * r / count) * 1.2
+            seg(CFrame.new(math.cos(a) * r, lift or 0, math.sin(a) * r) * CFrame.Angles(0, a + math.pi / 2, 0),
+                Vector3.new(len, 0.06, thick or 0.1), color)
+        end
+    end
+
+    local function rainbowRing(r, count, thick)
+        for i = 0, count - 1 do
+            local a = (i / count) * math.pi * 2
+            local len = (2 * math.pi * r / count) * 1.2
+            seg(CFrame.new(math.cos(a) * r, 0, math.sin(a) * r) * CFrame.Angles(0, a + math.pi / 2, 0),
+                Vector3.new(len, 0.06, thick or 0.1), Color3.fromHSV(i / count, 0.85, 1))
+        end
+    end
+
+    local function star(points, r, skip, color, thick, lift)
+        local verts = {}
+        for i = 0, points - 1 do
+            local a = -math.pi / 2 + (i / points) * math.pi * 2
+            verts[i] = Vector3.new(math.cos(a) * r, lift or 0, math.sin(a) * r)
+        end
+        for i = 0, points - 1 do
+            local a = verts[i]
+            local b = verts[(i + skip) % points]
+            local mid = (a + b) / 2
+            local d = b - a
+            seg(CFrame.new(mid) * CFrame.Angles(0, -math.atan2(d.Z, d.X), 0),
+                Vector3.new(d.Magnitude, 0.06, thick or 0.1), color)
+        end
+    end
+
+    local function runes(r, count, color)
+        for i = 0, count - 1 do
+            local a = (i / count) * math.pi * 2
+            seg(CFrame.new(math.cos(a) * r, 0, math.sin(a) * r) * CFrame.Angles(0, a + math.pi / 2, 0),
+                Vector3.new(0.1, 0.06, 0.42), color)
+        end
+    end
+
+    if mode == "neon" then
+        ring(R, 30, ACCENT, 0.12)
+        ring(R * 0.72, 22, ACCENT2, 0.08)
+    elseif mode == "rainbow" then
+        rainbowRing(R, 34, 0.13)
+        rainbowRing(R * 0.7, 24, 0.08)
+    elseif mode == "satan" then
+        ring(R, 34, Color3.fromRGB(220, 30, 30), 0.13)
+        ring(R * 0.66, 24, Color3.fromRGB(140, 10, 10), 0.07)
+        star(5, R * 0.92, 2, Color3.fromRGB(255, 60, 50), 0.1)
+        runes(R * 1.12, 16, Color3.fromRGB(190, 25, 25))
+        seg(CFrame.new(0, 0, 0) * CFrame.Angles(0, 0, 0), Vector3.new(0.14, 0.06, 0.14), Color3.fromRGB(255, 90, 60))
+    elseif mode == "hex" then
+        ring(R, 30, Color3.fromRGB(120, 180, 255), 0.1)
+        star(6, R * 0.85, 2, Color3.fromRGB(200, 230, 255), 0.09)
+        star(6, R * 0.85, 3, Color3.fromRGB(120, 170, 255), 0.09)
+    elseif mode == "runes" then
+        ring(R, 32, Color3.fromRGB(240, 240, 255), 0.09)
+        runes(R * 0.82, 20, Color3.fromRGB(200, 210, 255))
+        ring(R * 0.6, 20, Color3.fromRGB(150, 160, 220), 0.06)
+    elseif mode == "pixel" then
+        local step = 0.42
+        local n = math.floor(R * 2 / step)
+        for i = 0, n do
+            local o = -R + i * step
+            seg(CFrame.new(o, 0, -R), Vector3.new(step * 1.05, 0.06, 0.12), Color3.fromRGB(120, 255, 150))
+            seg(CFrame.new(o, 0, R), Vector3.new(step * 1.05, 0.06, 0.12), Color3.fromRGB(120, 255, 150))
+            seg(CFrame.new(-R, 0, o), Vector3.new(0.12, 0.06, step * 1.05), Color3.fromRGB(120, 255, 150))
+            seg(CFrame.new(R, 0, o), Vector3.new(0.12, 0.06, step * 1.05), Color3.fromRGB(120, 255, 150))
+        end
+    elseif mode == "double" then
+        ring(R, 30, PINK, 0.12)
+        ring(R * 0.62, 22, Color3.fromRGB(255, 220, 240), 0.09)
+        ring(R * 0.32, 16, PINK, 0.07)
+    elseif mode == "pulse" then
+        ring(R * 0.35, 14, ACCENT, 0.1)
+        ring(R * 0.68, 22, ACCENT, 0.1)
+        ring(R, 30, ACCENT, 0.1)
+    elseif mode == "ice" then
+        ring(R, 30, Color3.fromRGB(150, 225, 255), 0.1)
+        for i = 0, 11 do
+            local a = (i / 12) * math.pi * 2
+            seg(CFrame.new(math.cos(a) * R * 0.5, 0, math.sin(a) * R * 0.5) * CFrame.Angles(0, a, 0),
+                Vector3.new(0.09, 0.06, R * 0.42), Color3.fromRGB(220, 245, 255))
+        end
+    elseif mode == "fire" then
+        ring(R, 32, Color3.fromRGB(255, 140, 40), 0.12)
+        ring(R * 0.7, 22, Color3.fromRGB(255, 70, 25), 0.08)
+        for i = 0, 15 do
+            local a = (i / 16) * math.pi * 2
+            seg(CFrame.new(math.cos(a) * R * 0.85, 0, math.sin(a) * R * 0.85) * CFrame.Angles(0, a, 0),
+                Vector3.new(0.1, 0.06, 0.5), Color3.fromRGB(255, 190, 80))
+        end
+    elseif mode == "void" then
+        ring(R, 30, Color3.fromRGB(25, 20, 35), 0.16)
+        ring(R * 0.7, 20, Color3.fromRGB(120, 70, 220), 0.06)
+        star(8, R * 0.9, 3, Color3.fromRGB(150, 90, 255), 0.06)
+    end
+
+    task.spawn(function()
+        local dur = 1.15
+        local t0 = os.clock()
+        while true do
+            local e = (os.clock() - t0) / dur
+            if e >= 1 then break end
+            local s = 0.4 + 0.85 * (1 - (1 - e) ^ 2)
+            local rot = CFrame.Angles(0, e * 1.7, 0)
+            local fade = e ^ 1.3
+            for i = 1, #parts do
+                local it = parts[i]
+                it.p.Size = it.size * s
+                it.p.Transparency = fade
+                it.p.CFrame = base * rot * it.cf
+            end
+            RunS.RenderStepped:Wait()
+        end
+        folder:Destroy()
+    end)
 end
 
 -- ============================== трейл ==============================
@@ -1948,8 +2219,38 @@ end
 local TRAIL_MODES = {
     neon    = { a = ACCENT, b = ACCENT2 },
     pink    = { a = PINK, b = Color3.fromRGB(255, 225, 240) },
-    white   = { a = Color3.fromRGB(255, 255, 255), b = Color3.fromRGB(210, 220, 255) },
+    white   = { a = Color3.fromRGB(255, 255, 255), b = Color3.fromRGB(205, 215, 255) },
     fire    = { a = Color3.fromRGB(255, 150, 60), b = Color3.fromRGB(220, 40, 30) },
+    ice     = { a = Color3.fromRGB(160, 230, 255), b = Color3.fromRGB(70, 140, 240) },
+    toxic   = { a = Color3.fromRGB(170, 255, 90), b = Color3.fromRGB(40, 190, 110) },
+    gold    = { a = Color3.fromRGB(255, 220, 110), b = Color3.fromRGB(200, 140, 30) },
+    blood   = { a = Color3.fromRGB(210, 30, 35), b = Color3.fromRGB(90, 5, 10) },
+    galaxy  = { a = Color3.fromRGB(150, 90, 255), b = Color3.fromRGB(40, 20, 90) },
+    void    = { a = Color3.fromRGB(45, 35, 60), b = Color3.fromRGB(10, 8, 16) },
+    candy   = { a = Color3.fromRGB(255, 170, 220), b = Color3.fromRGB(150, 220, 255) },
+    lime    = { a = Color3.fromRGB(200, 255, 120), b = Color3.fromRGB(60, 200, 60) },
+    sunset  = { a = Color3.fromRGB(255, 170, 80), b = Color3.fromRGB(190, 60, 160) },
+    storm   = { a = Color3.fromRGB(190, 210, 235), b = Color3.fromRGB(60, 70, 100) },
+    glitch  = { a = Color3.fromRGB(120, 255, 220), b = Color3.fromRGB(210, 90, 255) },
+}
+
+local TRAIL_LIST = {
+    { t = "Неон",    k = "neon" },
+    { t = "Розовый", k = "pink" },
+    { t = "Радуга",  k = "rainbow" },
+    { t = "Белый",   k = "white" },
+    { t = "Огонь",   k = "fire" },
+    { t = "Лёд",     k = "ice" },
+    { t = "Токсик",  k = "toxic" },
+    { t = "Золото",  k = "gold" },
+    { t = "Кровь",   k = "blood" },
+    { t = "Галактика", k = "galaxy" },
+    { t = "Пустота", k = "void" },
+    { t = "Конфета", k = "candy" },
+    { t = "Лайм",    k = "lime" },
+    { t = "Закат",   k = "sunset" },
+    { t = "Гроза",   k = "storm" },
+    { t = "Глитч",   k = "glitch" },
 }
 
 local function clearTrail()
@@ -2007,11 +2308,11 @@ local function applyTrail(on)
     t.Texture = "rbxasset://textures/particles/sparkles_main.dds"
     t.TextureMode = Enum.TextureMode.Stretch
     t.FaceCamera = true
-    t.LightEmission = 0.75
+    t.LightEmission = 0.8
     t.MinLength = 0.12
     t.Transparency = NumberSequence.new({
-        NumberSequenceKeypoint.new(0, 0.15),
-        NumberSequenceKeypoint.new(0.7, 0.5),
+        NumberSequenceKeypoint.new(0, 0.1),
+        NumberSequenceKeypoint.new(0.7, 0.45),
         NumberSequenceKeypoint.new(1, 1),
     })
     t:SetAttribute("SleepGrade", true)
@@ -2028,20 +2329,166 @@ track(RunS.RenderStepped:Connect(function()
     if S.trailRainbow % 3 == 0 then pcall(paintTrail) end
 end))
 
+-- ============================== кольца и шапки над головой ==============================
+
+local HEAD_LIST = {
+    { t = "Выкл",      k = "off" },
+    { t = "Радужное кольцо", k = "rainbow" },
+    { t = "Неон-кольцо", k = "neon" },
+    { t = "Гало",      k = "halo" },
+    { t = "Корона",    k = "crown" },
+    { t = "Двойное кольцо", k = "double" },
+    { t = "Звёзды",    k = "stars" },
+    { t = "Шипы",      k = "spikes" },
+    { t = "Пустота",   k = "void" },
+}
+
+local HEAD = { mode = "off", folder = nil, parts = {}, spin = 0, conn = nil }
+
+local function headClear()
+    if HEAD.folder then pcall(function() HEAD.folder:Destroy() end) end
+    HEAD.folder = nil
+    table.clear(HEAD.parts)
+end
+
+local function headPart(size, color, mesh)
+    local p = Instance.new("Part")
+    p.Anchored = true
+    p.CanCollide = false
+    p.CanQuery = false
+    p.CanTouch = false
+    p.CastShadow = false
+    p.Material = Enum.Material.Neon
+    p.Color = color
+    p.Size = size
+    p.TopSurface = Enum.SurfaceType.Smooth
+    p.BottomSurface = Enum.SurfaceType.Smooth
+    if mesh then
+        local sm = Instance.new("SpecialMesh", p)
+        sm.MeshType = mesh
+    end
+    p:SetAttribute("SleepGrade", true)
+    p.Parent = HEAD.folder
+    table.insert(HEAD.parts, { p = p, size = size })
+    return p
+end
+
+local function headBuild(mode)
+    headClear()
+    HEAD.mode = mode
+    if mode == "off" then return end
+    HEAD.folder = Instance.new("Folder")
+    HEAD.folder.Name = "SleepHeadFx"
+    HEAD.folder.Parent = WS
+
+    local k = S.headSize or 1
+
+    if mode == "rainbow" or mode == "neon" or mode == "double" or mode == "void" then
+        local count = mode == "double" and 18 or 22
+        for i = 0, count - 1 do
+            local a = (i / count) * math.pi * 2
+            local col
+            if mode == "rainbow" then
+                col = Color3.fromHSV(i / count, 0.85, 1)
+            elseif mode == "void" then
+                col = Color3.fromRGB(120, 70, 220)
+            else
+                col = ACCENT
+            end
+            headPart(Vector3.new(0.1 * k, 0.05 * k, 0.28 * k), col)
+        end
+        if mode == "double" then
+            for i = 0, 14 do
+                local a = (i / 14) * math.pi * 2
+                headPart(Vector3.new(0.08 * k, 0.05 * k, 0.2 * k), ACCENT2)
+            end
+        end
+    elseif mode == "halo" then
+        for i = 0, 26 do
+            local a = (i / 26) * math.pi * 2
+            headPart(Vector3.new(0.09 * k, 0.05 * k, 0.24 * k), Color3.fromRGB(255, 225, 120))
+        end
+    elseif mode == "crown" then
+        for i = 0, 15 do
+            local a = (i / 16) * math.pi * 2
+            headPart(Vector3.new(0.11 * k, 0.07 * k, 0.2 * k), Color3.fromRGB(255, 200, 70))
+        end
+        for i = 0, 5 do
+            local a = (i / 6) * math.pi * 2
+            local s = headPart(Vector3.new(0.11 * k, 0.34 * k, 0.11 * k), Color3.fromRGB(255, 240, 160), Enum.MeshType.Sphere)
+            s:SetAttribute("Spike", true)
+        end
+    elseif mode == "stars" then
+        for i = 0, 5 do
+            headPart(Vector3.new(0.14 * k, 0.14 * k, 0.14 * k), Color3.fromHSV(i / 6, 0.8, 1), Enum.MeshType.Sphere)
+        end
+    elseif mode == "spikes" then
+        for i = 0, 7 do
+            headPart(Vector3.new(0.1 * k, 0.36 * k, 0.1 * k), ACCENT2, Enum.MeshType.Sphere)
+        end
+    end
+end
+
+local function headStep(dt)
+    if HEAD.mode == "off" then return end
+    local char = LP.Character
+    local head = char and char:FindFirstChild("Head")
+    if not head then return end
+    HEAD.spin = HEAD.spin + dt * 1.4
+    local bob = math.sin(os.clock() * 2.2) * 0.05
+    local base = head.CFrame * CFrame.new(0, head.Size.Y * 0.72 + 0.5 + bob, 0) * CFrame.Angles(0, HEAD.spin, 0)
+    local k = S.headSize or 1
+    local n = #HEAD.parts
+    for i = 1, n do
+        local it = HEAD.parts[i]
+        if it.p.Parent then
+            local a = (i / n) * math.pi * 2
+            local r = 0.5 * k
+            local y = 0
+            if HEAD.mode == "double" and i > 18 then
+                r = 0.32 * k
+                y = -0.16 * k
+            elseif HEAD.mode == "stars" then
+                y = math.sin(os.clock() * 2 + i) * 0.14 * k
+            elseif HEAD.mode == "crown" and it.p:GetAttribute("Spike") then
+                it.p.CFrame = base * CFrame.new(math.cos(a) * 0.44 * k, 0.16 * k, math.sin(a) * 0.44 * k)
+                continue
+            end
+            it.p.CFrame = base * CFrame.new(math.cos(a) * r, y, math.sin(a) * r) * CFrame.Angles(0, a + math.pi / 2, 0)
+        end
+    end
+end
+
+local function setHead(mode)
+    headBuild(mode)
+    if mode ~= "off" and not HEAD.conn then
+        HEAD.conn = RunS.RenderStepped:Connect(function(dt) pcall(headStep, dt) end)
+        track(HEAD.conn)
+    elseif mode == "off" and HEAD.conn then
+        pcall(function() HEAD.conn:Disconnect() end)
+        HEAD.conn = nil
+    end
+end
+
 -- ============================== питомец ==============================
+
+local DGS = 1.75
 
 local DOG = {
     on = false, model = nil, folder = nil, parts = {},
     pos = Vector3.new(0, 0, 0), facing = 0, phase = 0, gait = 0,
-    sitAmt = 0, lieAmt = 0, begAmt = 0, headTurn = 0, idleT = 0, conn = nil,
+    sitAmt = 0, lieAmt = 0, begAmt = 0, headTurn = 0, headPitch = 0,
+    idleT = 0, conn = nil, blinkT = 2, blinkPulse = 0, happy = 0, sleep = 0, lieT = 0,
 }
 
 local DC = {
-    fur  = Color3.fromRGB(232, 230, 226),
-    furD = Color3.fromRGB(198, 194, 188),
-    dark = Color3.fromRGB(30, 28, 28),
-    eye  = Color3.fromRGB(22, 20, 20),
-    collar = Color3.fromRGB(218, 62, 66),
+    fur  = Color3.fromRGB(236, 233, 226),
+    furD = Color3.fromRGB(200, 194, 184),
+    dark = Color3.fromRGB(28, 26, 26),
+    eye  = Color3.fromRGB(24, 22, 22),
+    collar = Color3.fromRGB(212, 58, 62),
+    gold = Color3.fromRGB(238, 196, 78),
+    pink = Color3.fromRGB(240, 140, 160),
 }
 
 local function lerpAngle(a, b, t)
@@ -2064,10 +2511,10 @@ local function dogBuild()
     DOG.model = m
     table.clear(DOG.parts)
 
-    local function add(name, cls, size, color)
-        local p = Instance.new(cls)
+    local function add(name, size, color, sphere)
+        local p = Instance.new("Part")
         p.Name = name
-        p.Size = size
+        p.Size = size * DGS
         p.Color = color
         p.Material = Enum.Material.SmoothPlastic
         p.Anchored = true
@@ -2077,28 +2524,39 @@ local function dogBuild()
         p.CastShadow = true
         p.TopSurface = Enum.SurfaceType.Smooth
         p.BottomSurface = Enum.SurfaceType.Smooth
+        if sphere ~= false then
+            local sm = Instance.new("SpecialMesh", p)
+            sm.MeshType = Enum.MeshType.Sphere
+        end
         p.Parent = m
         DOG.parts[name] = p
         return p
     end
 
-    add("body", "Part", Vector3.new(0.62, 0.55, 1.3), DC.fur)
-    add("chest", "Part", Vector3.new(0.58, 0.52, 0.3), DC.furD)
-    add("head", "Part", Vector3.new(0.56, 0.5, 0.5), DC.fur)
-    add("snout", "Part", Vector3.new(0.34, 0.26, 0.34), DC.furD)
-    add("nose", "Part", Vector3.new(0.16, 0.12, 0.1), DC.dark)
-    add("eyeL", "Part", Vector3.new(0.11, 0.11, 0.06), DC.eye)
-    add("eyeR", "Part", Vector3.new(0.11, 0.11, 0.06), DC.eye)
-    add("earL", "WedgePart", Vector3.new(0.16, 0.26, 0.12), DC.furD)
-    add("earR", "WedgePart", Vector3.new(0.16, 0.26, 0.12), DC.furD)
-    add("collar", "Part", Vector3.new(0.6, 0.14, 0.16), DC.collar)
-    add("tail", "Part", Vector3.new(0.14, 0.46, 0.14), DC.fur)
-    add("tailTip", "Part", Vector3.new(0.16, 0.16, 0.16), DC.furD)
+    add("body", Vector3.new(0.68, 0.62, 1.28), DC.fur)
+    add("chest", Vector3.new(0.64, 0.6, 0.55), DC.fur)
+    add("rump", Vector3.new(0.62, 0.58, 0.45), DC.furD)
+    add("head", Vector3.new(0.6, 0.56, 0.56), DC.fur)
+    add("snout", Vector3.new(0.36, 0.28, 0.38), DC.furD)
+    add("nose", Vector3.new(0.17, 0.14, 0.13), DC.dark)
+    add("eyeL", Vector3.new(0.14, 0.14, 0.1), DC.eye)
+    add("eyeR", Vector3.new(0.14, 0.14, 0.1), DC.eye)
+    add("lidL", Vector3.new(0.17, 0.1, 0.11), DC.fur)
+    add("lidR", Vector3.new(0.17, 0.1, 0.11), DC.fur)
+    add("mouth", Vector3.new(0.2, 0.05, 0.08), DC.dark)
+    add("tongue", Vector3.new(0.15, 0.05, 0.22), DC.pink)
+    add("earL", Vector3.new(0.2, 0.3, 0.12), DC.furD)
+    add("earR", Vector3.new(0.2, 0.3, 0.12), DC.furD)
+    add("collar", Vector3.new(0.72, 0.16, 0.7), DC.collar)
+    add("tag", Vector3.new(0.14, 0.14, 0.06), DC.gold)
+    add("tail1", Vector3.new(0.16, 0.3, 0.16), DC.fur)
+    add("tail2", Vector3.new(0.14, 0.26, 0.14), DC.fur)
+    add("tail3", Vector3.new(0.12, 0.2, 0.12), DC.furD)
     for _, s in ipairs({ "L", "R" }) do
-        add("legF" .. s, "Part", Vector3.new(0.16, 0.46, 0.16), DC.fur)
-        add("pawF" .. s, "Part", Vector3.new(0.18, 0.1, 0.2), DC.furD)
-        add("legB" .. s, "Part", Vector3.new(0.17, 0.46, 0.17), DC.fur)
-        add("pawB" .. s, "Part", Vector3.new(0.19, 0.1, 0.21), DC.furD)
+        add("legF" .. s, Vector3.new(0.18, 0.52, 0.18), DC.fur)
+        add("pawF" .. s, Vector3.new(0.21, 0.14, 0.26), DC.furD)
+        add("legB" .. s, Vector3.new(0.19, 0.5, 0.19), DC.fur)
+        add("pawB" .. s, Vector3.new(0.22, 0.14, 0.27), DC.furD)
     end
 end
 
@@ -2106,17 +2564,18 @@ local function dogPose()
     if not DOG.model then return end
     local base = CFrame.new(DOG.pos) * CFrame.Angles(0, DOG.facing, 0)
     local gait = DOG.gait
-    local sw = math.sin(DOG.phase) * gait * 0.85
-    local sw2 = math.cos(DOG.phase) * gait * 0.85
+    local sw = math.sin(DOG.phase) * gait * 0.8
+    local sw2 = math.cos(DOG.phase) * gait * 0.8
     local sit = DOG.sitAmt
     local lie = DOG.lieAmt
     local beg = DOG.begAmt
-    local bob = math.abs(math.sin(DOG.phase * 2)) * gait * 0.045
-    local lift = -0.20 * sit - 0.28 * lie
-    local pitch = -0.30 * sit + 0.03 * lie
+    local bob = math.abs(math.sin(DOG.phase * 2)) * gait * 0.05
+    local lift = -0.2 * sit - 0.29 * lie
+    local pitch = -0.3 * sit + 0.03 * lie
+    local breath = math.sin(os.clock() * 1.7) * 0.012
 
-    local body = base * CFrame.new(0, 0.62 + lift + bob, 0) * CFrame.Angles(pitch, 0, 0)
-    local head = body * CFrame.new(0, 0.26, 0.7) * CFrame.Angles(-0.08 - 0.35 * lie, DOG.headTurn, 0)
+    local body = base * CFrame.new(0, (0.64 + lift + bob + breath) * DGS, 0) * CFrame.Angles(pitch, 0, 0)
+    local head = body * CFrame.new(0, 0.27 * DGS, 0.7 * DGS) * CFrame.Angles(-0.08 - 0.36 * lie + DOG.headPitch, DOG.headTurn, 0)
 
     local function put(name, cf)
         local p = DOG.parts[name]
@@ -2124,35 +2583,51 @@ local function dogPose()
     end
 
     put("body", body)
-    put("chest", body * CFrame.new(0, 0.01, 0.57))
-    put("collar", body * CFrame.new(0, 0.13, 0.49))
+    put("chest", body * CFrame.new(0, 0.01 * DGS, 0.5 * DGS))
+    put("rump", body * CFrame.new(0, 0.01 * DGS, -0.5 * DGS))
+    put("collar", body * CFrame.new(0, 0.11 * DGS, 0.42 * DGS))
+    put("tag", body * CFrame.new(0, -0.02 * DGS, 0.55 * DGS))
     put("head", head)
-    put("snout", head * CFrame.new(0, -0.09, 0.36))
-    put("nose", head * CFrame.new(0, -0.04, 0.53))
-    put("eyeL", head * CFrame.new(-0.16, 0.08, 0.25))
-    put("eyeR", head * CFrame.new(0.16, 0.08, 0.25))
-    put("earL", head * CFrame.new(-0.18, 0.27, -0.02) * CFrame.Angles(0, 0, 0.14))
-    put("earR", head * CFrame.new(0.18, 0.27, -0.02) * CFrame.Angles(0, 0, -0.14))
+    put("snout", head * CFrame.new(0, -0.1 * DGS, 0.36 * DGS))
+    put("nose", head * CFrame.new(0, -0.05 * DGS, 0.55 * DGS))
+    put("mouth", head * CFrame.new(0, -0.18 * DGS, 0.45 * DGS))
+    put("earL", head * CFrame.new(-0.2 * DGS, 0.25 * DGS, -0.02 * DGS) * CFrame.Angles(0, 0, 0.16))
+    put("earR", head * CFrame.new(0.2 * DGS, 0.25 * DGS, -0.02 * DGS) * CFrame.Angles(0, 0, -0.16))
 
-    local wag = math.sin(os.clock() * (5 + gait * 9)) * (0.28 + gait * 0.45 + lie * 0.15)
-    local tailBase = body * CFrame.new(0, 0.15, -0.62) * CFrame.Angles(-0.95 + sit * 0.25 - lie * 0.2, wag, 0)
-    put("tail", tailBase * CFrame.new(0, 0.2, 0))
-    put("tailTip", tailBase * CFrame.new(0, 0.42, 0))
+    local blink = DOG.blinkPulse > 0 and 1 or 0
+    local lidDrop = (blink * 0.1 + DOG.happy * 0.055 + DOG.sleep * 0.115) * DGS
+    put("eyeL", head * CFrame.new(-0.17 * DGS, 0.06 * DGS, 0.26 * DGS))
+    put("eyeR", head * CFrame.new(0.17 * DGS, 0.06 * DGS, 0.26 * DGS))
+    put("lidL", head * CFrame.new(-0.17 * DGS, (0.06 + 0.09) * DGS - lidDrop, 0.28 * DGS))
+    put("lidR", head * CFrame.new(0.17 * DGS, (0.06 + 0.09) * DGS - lidDrop, 0.28 * DGS))
 
-    local function leg(side, front, ang)
-        local z = front and 0.4 or -0.4
-        local x = (side == "L") and -0.19 or 0.19
-        local pivot = body * CFrame.new(x, -0.26, z)
-        local a = ang + (front and sw or sw2) * (1 - lie)
-        local cf = pivot * CFrame.Angles(a, 0, 0)
-        put((front and "legF" or "legB") .. side, cf * CFrame.new(0, -0.23, 0))
-        put((front and "pawF" or "pawB") .. side, cf * CFrame.new(0, -0.47, 0.02))
+    local tongueOut = math.max(DOG.happy * 0.7, beg * 1.0)
+    local tongue = DOG.parts.tongue
+    if tongue then
+        tongue.Transparency = 1 - math.clamp(tongueOut, 0, 1)
+        put("tongue", head * CFrame.new(0, -0.2 * DGS - tongueOut * 0.04, 0.5 * DGS + tongueOut * 0.06) * CFrame.Angles(0.35 * tongueOut, 0, 0))
     end
 
-    leg("L", true, -1.25 * lie + 0.05 * sit)
-    leg("R", true, -1.25 * lie - 1.15 * beg + math.sin(os.clock() * 9) * 0.13 * beg)
-    leg("L", false, 1.15 * lie - 0.9 * sit)
-    leg("R", false, 1.15 * lie - 0.9 * sit)
+    local wag = math.sin(os.clock() * (5 + gait * 9 + DOG.happy * 6)) * (0.3 + gait * 0.4 + lie * 0.1)
+    local t0 = body * CFrame.new(0, 0.14 * DGS, -0.58 * DGS) * CFrame.Angles(-1.0 + sit * 0.3 - lie * 0.25, wag, 0)
+    put("tail1", t0 * CFrame.new(0, 0.14 * DGS, 0))
+    put("tail2", t0 * CFrame.new(0, 0.3 * DGS, 0) * CFrame.Angles(wag * 0.4, 0, 0))
+    put("tail3", t0 * CFrame.new(0, 0.44 * DGS, 0) * CFrame.Angles(wag * 0.7, 0, 0))
+
+    local function leg(side, front, ang)
+        local z = front and 0.38 * DGS or -0.38 * DGS
+        local x = (side == "L") and -0.2 * DGS or 0.2 * DGS
+        local pivot = body * CFrame.new(x, -0.27 * DGS, z)
+        local a = ang + (front and sw or sw2) * (1 - lie)
+        local cf = pivot * CFrame.Angles(a, 0, 0)
+        put((front and "legF" or "legB") .. side, cf * CFrame.new(0, -0.25 * DGS, 0))
+        put((front and "pawF" or "pawB") .. side, cf * CFrame.new(0, -0.5 * DGS, 0.02 * DGS))
+    end
+
+    leg("L", true, -1.3 * lie + 0.05 * sit)
+    leg("R", true, -1.3 * lie - 1.2 * beg + math.sin(os.clock() * 9) * 0.14 * beg)
+    leg("L", false, 1.2 * lie - 0.95 * sit)
+    leg("R", false, 1.2 * lie - 0.95 * sit)
 end
 
 local function dogStep(dt)
@@ -2167,67 +2642,89 @@ local function dogStep(dt)
         return
     end
 
+    DOG.blinkT = DOG.blinkT - dt
+    if DOG.blinkT <= 0 then
+        DOG.blinkT = 1.6 + math.random() * 3.8
+        DOG.blinkPulse = 0.13
+    end
+    DOG.blinkPulse = math.max(0, DOG.blinkPulse - dt)
+
     local ppos = root.Position
     local look = root.CFrame.LookVector
     local flatLook = Vector3.new(look.X, 0, look.Z)
     if flatLook.Magnitude < 0.05 then flatLook = Vector3.new(0, 0, 1) end
     flatLook = flatLook.Unit
 
-    local moving = hum.MoveDirection.Magnitude > 0.1 or root.AssemblyLinearVelocity.Magnitude > 4
+    local moving = hum.MoveDirection.Magnitude > 0.1 or root.AssemblyLinearVelocity.Magnitude > 5
     if moving then DOG.idleT = 0 else DOG.idleT = DOG.idleT + dt end
     local idle = DOG.idleT > 2.2
 
     local target
     if idle then
-        target = ppos + flatLook * 0.55
+        target = ppos + flatLook * 0.5
     else
-        target = ppos - flatLook * 3.2
+        target = ppos - flatLook * 3.4
     end
-
-    if (ppos - DOG.pos).Magnitude > 45 then DOG.pos = target end
 
     local delta = target - DOG.pos
     local flat = Vector3.new(delta.X, 0, delta.Z)
     local dist = flat.Magnitude
-    local speed = 0
 
-    if not idle and dist > 0.7 then
-        speed = math.clamp(dist * 2.2, 5, 26)
+    if dist > 11 or (ppos - DOG.pos).Magnitude > 45 then
+        DOG.pos = target
+        DOG.gait = 0
+        if idle then
+            DOG.facing = math.atan2(-flatLook.X, -flatLook.Z)
+        else
+            DOG.facing = math.atan2(flatLook.X, flatLook.Z)
+        end
+    elseif not idle and dist > 0.7 then
         local dir = flat.Unit
-        DOG.pos = DOG.pos + dir * speed * dt
-        DOG.facing = lerpAngle(DOG.facing, math.atan2(dir.X, dir.Z), math.clamp(dt * 8, 0, 1))
+        DOG.pos = DOG.pos + dir * math.min(dist, (6 + dist * 1.6) * dt)
+        DOG.facing = lerpAngle(DOG.facing, math.atan2(dir.X, dir.Z), math.clamp(dt * 9, 0, 1))
     elseif idle then
         local back = math.atan2(-flatLook.X, -flatLook.Z)
         DOG.facing = lerpAngle(DOG.facing, back, math.clamp(dt * 3.5, 0, 1))
-        if dist > 0.45 then
-            DOG.pos = DOG.pos + flat.Unit * math.min(dist, 2.6 * dt)
+        if dist > 0.4 then
+            DOG.pos = DOG.pos + flat.Unit * math.min(dist, 2.8 * dt)
         end
     end
 
-    DOG.gait = DOG.gait + ((speed > 0 and 1 or 0) - DOG.gait) * math.clamp(dt * 6, 0, 1)
-    DOG.phase = DOG.phase + dt * (4 + speed * 0.9)
+    DOG.gait = DOG.gait + (((dist > 0.7 and not idle) and 1 or 0) - DOG.gait) * math.clamp(dt * 6, 0, 1)
+    DOG.phase = DOG.phase + dt * (4 + DOG.gait * 7)
 
     local wantSit = (idle and DOG.idleT > 2.6) and 1 or 0
-    local wantLie = (idle and DOG.idleT > 5.2) and 1 or 0
+    local wantLie = (idle and DOG.idleT > 5.4) and 1 or 0
     local wantBeg = (wantLie == 1 and math.sin(os.clock() * 0.55) > 0) and 1 or 0
 
     DOG.sitAmt = DOG.sitAmt + (wantSit - DOG.sitAmt) * math.clamp(dt * 3, 0, 1)
     DOG.lieAmt = DOG.lieAmt + (wantLie - DOG.lieAmt) * math.clamp(dt * 2.2, 0, 1)
     DOG.begAmt = DOG.begAmt + (wantBeg - DOG.begAmt) * math.clamp(dt * 1.6, 0, 1)
+    DOG.happy = DOG.happy + (math.max(beg, sit * 0.6) - DOG.happy) * math.clamp(dt * 2, 0, 1)
+
+    if idle then
+        DOG.lieT = DOG.lieT + dt
+    else
+        DOG.lieT = 0
+    end
+    local wantSleep = (DOG.lieT > 9) and 1 or 0
+    DOG.sleep = DOG.sleep + (wantSleep - DOG.sleep) * math.clamp(dt * 1.2, 0, 1)
 
     if idle then
         local toP = ppos - DOG.pos
         local ang = math.atan2(toP.X, toP.Z) - DOG.facing
         ang = (ang + math.pi) % (math.pi * 2) - math.pi
-        DOG.headTurn = DOG.headTurn + (math.clamp(ang, -0.85, 0.85) - DOG.headTurn) * math.clamp(dt * 4, 0, 1)
+        DOG.headTurn = DOG.headTurn + (math.clamp(ang, -0.9, 0.9) - DOG.headTurn) * math.clamp(dt * 4, 0, 1)
+        DOG.headPitch = DOG.headPitch + ((beg * 0.22 - lie * 0.1) - DOG.headPitch) * math.clamp(dt * 3, 0, 1)
     else
         DOG.headTurn = DOG.headTurn * (1 - math.clamp(dt * 4, 0, 1))
+        DOG.headPitch = DOG.headPitch * (1 - math.clamp(dt * 4, 0, 1))
     end
 
     local params = RaycastParams.new()
     params.FilterType = Enum.RaycastFilterType.Exclude
     params.FilterDescendantsInstances = { DOG.folder, LP.Character }
-    local hit = WS:Raycast(DOG.pos + Vector3.new(0, 6, 0), Vector3.new(0, -30, 0), params)
+    local hit = WS:Raycast(DOG.pos + Vector3.new(0, 7, 0), Vector3.new(0, -32, 0), params)
     if hit then
         DOG.pos = Vector3.new(DOG.pos.X, hit.Position.Y + 0.02, DOG.pos.Z)
     end
@@ -2242,9 +2739,11 @@ local function setDog(on)
         dogBuild()
         local char = LP.Character
         local root = char and char:FindFirstChild("HumanoidRootPart")
-        if root then DOG.pos = root.Position - root.CFrame.LookVector * 2.5 end
-        DOG.sitAmt, DOG.lieAmt, DOG.begAmt, DOG.idleT, DOG.gait = 0, 0, 0, 0, 0
-        DOG.facing = root and math.atan2(root.CFrame.LookVector.X, root.CFrame.LookVector.Z) or 0
+        if root then
+            DOG.pos = root.Position - root.CFrame.LookVector * 2.5
+            DOG.facing = math.atan2(root.CFrame.LookVector.X, root.CFrame.LookVector.Z)
+        end
+        DOG.sitAmt, DOG.lieAmt, DOG.begAmt, DOG.idleT, DOG.gait, DOG.lieT = 0, 0, 0, 0, 0, 0
         pcall(dogPose)
         if not DOG.conn then
             DOG.conn = RunS.RenderStepped:Connect(function(dt) pcall(dogStep, dt) end)
@@ -2257,6 +2756,31 @@ local function setDog(on)
         table.clear(DOG.parts)
     end
 end
+
+task.spawn(function()
+    while true do
+        task.wait(0.25)
+        local char = LP.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if hum and hum.Health > 0 then
+            local moving = hum.MoveDirection.Magnitude > 0.1
+            if moving or hum.Jump then
+                S.idleT = 0
+            else
+                S.idleT = S.idleT + 0.25
+            end
+            if S.dogOn and not S.playerSit and S.idleT >= 15 and hum.FloorMaterial ~= Enum.Material.Air then
+                S.playerSit = true
+                pcall(function() hum.Sit = true end)
+            elseif S.playerSit and (moving or S.idleT < 1) then
+                S.playerSit = false
+                pcall(function() hum.Sit = false end)
+            end
+        elseif S.playerSit then
+            S.playerSit = false
+        end
+    end
+end)
 
 -- ============================== fps ==============================
 
@@ -2685,7 +3209,6 @@ local function enforce()
 
     pcall(applyFov)
     if S.skyMode ~= "off" then pcall(syncSky) end
-    if S.fogOn then pcall(applyFog) end
 end
 
 pcall(function()
@@ -2724,6 +3247,8 @@ local function watchChar(char)
     S.accState = S.accTemplate and "ready" or "idle"
     S.accHead = nil
     S.accHeadAt = 0
+    S.playerSit = false
+    S.idleT = 0
 
     enforce()
     for _, d in ipairs({ 0.2, 0.5, 0.9, 1.4, 2.2, 3.2 }) do
@@ -2798,10 +3323,11 @@ local function watchChar(char)
         end))
         track(hum.StateChanged:Connect(function(_, new)
             if new ~= Enum.HumanoidStateType.Landed then return end
-            if S.landMode == "off" then return end
             local root = hum.RootPart
             if not root then return end
-            landBurst(root.Position - Vector3.new(0, root.Size.Y / 2, 0))
+            local p = root.Position - Vector3.new(0, root.Size.Y / 2, 0)
+            if S.landMode ~= "off" then pcall(landBurst, p) end
+            if S.circleMode ~= "off" then pcall(circleFx, p, S.circleMode) end
         end))
         track(hum.Died:Connect(function()
             for _, d in ipairs({ 0.2, 0.6, 1.2 }) do task.delay(d, enforce) end
@@ -3667,7 +4193,6 @@ local function build()
         tween(csc, { Scale = 1 }, 0.14)
     end)
 
-    -- боковая панель вкладок
     local tabBar = create("Frame", {
         Position = UDim2.fromOffset(8, 48),
         Size = UDim2.new(0, SIDE - 16, 1, -92),
@@ -3882,21 +4407,6 @@ local function build()
 
     -- Визуалы
     S.panel = S.pages.vis
-    section("ГРАФИКА")
-    local gBox = chipGrid(1, 3)
-    chip(gBox, "Низкая", function()
-        setGraphics("low")
-        status("графика: низкая")
-    end)
-    chip(gBox, "Средняя", function()
-        setGraphics("med")
-        status("графика: средняя")
-    end)
-    chip(gBox, "Высокая", function()
-        setGraphics("high")
-        status("графика: высокая")
-    end)
-
     section("ТУМАН")
     row("Туман", S.fogOn, function(v)
         S.fogOn = v
@@ -3904,13 +4414,7 @@ local function build()
             applyFog()
             status("туман включён")
         else
-            if S.skySaved then
-                Lighting.FogStart = S.skySaved.fogStart
-                Lighting.FogEnd = S.skySaved.fogEnd
-            else
-                Lighting.FogStart = 0
-                Lighting.FogEnd = 6000
-            end
+            fogRestore()
             status("туман выключен")
         end
     end)
@@ -3940,17 +4444,7 @@ local function build()
     end
 
     section("ЧАСТИЦЫ ПРИЗЕМЛЕНИЯ")
-    local landBox = chipGrid(4, 2)
-    local LAND_LIST = {
-        { t = "Выкл",     k = "off" },
-        { t = "Сердечки", k = "hearts" },
-        { t = "Звёзды",   k = "stars" },
-        { t = "Искры",    k = "sparks" },
-        { t = "Дым",      k = "smoke" },
-        { t = "Огонь",    k = "fire" },
-        { t = "Снег",     k = "snow" },
-        { t = "Конфетти", k = "confetti" },
-    }
+    local landBox = chipGrid(7, 2)
     for _, lt in ipairs(LAND_LIST) do
         local key = lt.k
         chip(landBox, lt.t, function()
@@ -3958,7 +4452,7 @@ local function build()
             if key == "off" then
                 status("частицы приземления: выкл")
             else
-                status("частицы приземления: " .. string.lower(lt.t))
+                status("частицы: " .. string.lower(lt.t))
             end
         end)
     end
@@ -3966,19 +4460,26 @@ local function build()
         S.landCount = v
     end, 1)
 
+    section("КРУГ ПРИЗЕМЛЕНИЯ")
+    local circBox = chipGrid(7, 2)
+    for _, ct in ipairs(CIRCLE_LIST) do
+        local key = ct.k
+        chip(circBox, ct.t, function()
+            S.circleMode = key
+            if key == "off" then
+                status("круг: выкл")
+            else
+                status("круг: " .. string.lower(ct.t))
+            end
+        end)
+    end
+
     section("ТРЕЙЛ")
     row("Трейл за игроком", S.trailOn, function(v)
         applyTrail(v)
         if v then status("трейл включён") else status("трейл выключен") end
     end)
-    local trBox = chipGrid(1, 5)
-    local TRAIL_LIST = {
-        { t = "Неон",   k = "neon" },
-        { t = "Розовый", k = "pink" },
-        { t = "Радуга", k = "rainbow" },
-        { t = "Белый",  k = "white" },
-        { t = "Огонь",  k = "fire" },
-    }
+    local trBox = chipGrid(8, 2)
     for _, tr in ipairs(TRAIL_LIST) do
         local key = tr.k
         chip(trBox, tr.t, function()
@@ -3995,6 +4496,30 @@ local function build()
         S.trailLife = v
         paintTrail()
     end, 0.05, function(v) return string.format("%.2f", v) end)
+
+    section("НАД ГОЛОВОЙ")
+    local headBox = chipGrid(5, 2)
+    for _, ht in ipairs(HEAD_LIST) do
+        local key = ht.k
+        chip(headBox, ht.t, function()
+            setHead(key)
+            if key == "off" then
+                status("над головой: выкл")
+            else
+                status("над головой: " .. string.lower(ht.t))
+            end
+        end)
+    end
+    S.visHeadSize = slider("Размер украшения", 0.6, 2, S.headSize, function(v)
+        S.headSize = v
+        if HEAD.mode ~= "off" then setHead(HEAD.mode) end
+    end, 0.1, function(v) return string.format("%.1f", v) end)
+
+    section("ПИТОМЕЦ")
+    row("Собака-компаньон", S.dogOn, function(v)
+        pcall(setDog, v)
+        if v then status("пёс прибежал") else status("пёс убежал") end
+    end)
 
     -- FPS
     S.panel = S.pages.fps
@@ -4042,56 +4567,11 @@ local function build()
         if v then status("HUD включён") else status("HUD выключен") end
     end)
 
-    section("ДОП. ДВИЖЕНИЕ")
+    section("ПРОХОД")
     S.setNoClip = row("Noclip", CONFIG.noclip, function(v)
         CONFIG.noclip = v
         pcall(setNoClip, LP.Character or myChar(), v)
         if v then status("noclip включён") else status("noclip выключен") end
-    end)
-    S.setSpeed = row("Скорость", S.speedOn, function(v)
-        pcall(applySpeed, v)
-        if v then status("скорость: " .. tostring(S.speedVal)) else status("скорость: обычная") end
-    end)
-    S.visSpeed = slider("Скорость ходьбы", 16, 200, S.speedVal, function(v)
-        S.speedVal = v
-        if S.speedOn then pcall(applySpeed, true) end
-    end, 1)
-    S.setJumpBoost = row("Jump Boost", S.jumpBoost, function(v)
-        applyJumpBoost(v)
-        if v then status("jump boost: x" .. string.format("%.1f", S.jumpMul)) else status("jump boost выключен") end
-    end)
-    S.visJumpMul = slider("Множитель прыжка", 12, 50, math.floor(S.jumpMul * 10 + 0.5), function(v)
-        S.jumpMul = v / 10
-        if S.jumpBoost then pcall(applyJumpBoost, true) end
-        status("множитель: x" .. string.format("%.1f", S.jumpMul))
-    end, 1, function(v) return string.format("%.1fx", v / 10) end)
-    S.setDash = row("Дэш", S.dashOn, function(v)
-        S.dashOn = v
-        S.dashActive = false
-        bindDash()
-        if v then status("дэш включён") else status("дэш выключен") end
-    end)
-    S.visDashDist = slider("Дистанция дэша", 6, 40, S.dashDist, function(v)
-        S.dashDist = v
-    end, 1)
-    S.visDashCool = slider("Перезарядка дэша", 0.2, 1.5, S.dashCool, function(v)
-        S.dashCool = v
-    end, 0.1, function(v) return string.format("%.1f", v) .. "с" end)
-    S.dashKeyBtn = button("Клавиша: " .. S.dashKey.Name, function()
-        S.dashKeyBtn.Text = "нажми клавишу..."
-        captureKey(function(k)
-            S.dashKey = k
-            S.dashKeyBtn.Text = "Клавиша: " .. k.Name
-            bindDash()
-            pcall(queueSave)
-            status("дэш на клавише: " .. k.Name)
-        end, "dashCapturing", S.dashKeyBtn, function() return "Клавиша: " .. S.dashKey.Name end)
-    end)
-
-    section("ПИТОМЕЦ")
-    row("Собака-компаньон", S.dogOn, function(v)
-        pcall(setDog, v)
-        if v then status("пёс прибежал") else status("пёс убежал") end
     end)
 
     section("СОХРАНЕНИЕ")
@@ -4149,7 +4629,9 @@ local function build()
         end
         pcall(restoreNoclip)
         pcall(clearTrail)
+        pcall(headClear)
         pcall(setDog, false)
+        pcall(fogRestore)
         pcall(saveNow)
         if S.gradeFx then pcall(function() S.gradeFx:Destroy() end) end
         if S.partsFolder then
@@ -4220,10 +4702,7 @@ local function applyCfg()
         S.speedVal = c.speedVal
         S.visSpeed(c.speedVal)
     end
-    if type(c.speedMode) == "string" then
-        S.speedMode = c.speedMode
-        if S.paintMode then pcall(S.paintMode) end
-    end
+    if type(c.speedMode) == "string" then S.speedMode = c.speedMode end
     if type(c.speedOn) == "boolean" and S.setSpeed then pcall(S.setSpeed, c.speedOn) end
 
     if type(c.jumpMul) == "number" then
@@ -4247,7 +4726,6 @@ local function applyCfg()
         S.dashCool = c.dashCool
         S.visDashCool(c.dashCool)
     end
-    if S.dashKeyBtn then S.dashKeyBtn.Text = "Клавиша: " .. S.dashKey.Name end
 
     if S.visJump and type(c.jumpLimit) == "number" then
         CONFIG.jumpLimit = c.jumpLimit
@@ -4279,6 +4757,9 @@ local function applyCfg()
         S.fogStart = c.fogStart
         S.visFogS(c.fogStart)
     end
+    if type(c.fogColor) == "table" and type(c.fogColor[1]) == "number" then
+        S.fogColor = Color3.fromRGB(c.fogColor[1], c.fogColor[2], c.fogColor[3])
+    end
     if type(c.fogOn) == "boolean" then
         S.fogOn = c.fogOn
         if c.fogOn then pcall(applyFog) end
@@ -4289,6 +4770,7 @@ local function applyCfg()
         S.landCount = c.landCount
         S.visLandN(c.landCount)
     end
+    if type(c.circleMode) == "string" then S.circleMode = c.circleMode end
 
     if type(c.trailMode) == "string" then S.trailMode = c.trailMode end
     if type(c.trailWidth) == "number" and S.visTrailW then
@@ -4300,11 +4782,17 @@ local function applyCfg()
         S.visTrailL(c.trailLife)
     end
     if c.trailOn == true then pcall(applyTrail, true) end
+
+    if type(c.headMode) == "string" and c.headMode ~= "off" then
+        pcall(setHead, c.headMode)
+    end
+    if type(c.headSize) == "number" and S.visHeadSize then
+        S.headSize = c.headSize
+        S.visHeadSize(c.headSize)
+    end
     if c.dogOn == true then pcall(setDog, true) end
 
-    if type(c.graphics) == "string" then
-        pcall(setGraphics, c.graphics)
-    elseif type(c.boost) == "boolean" and S.setBoost then
+    if type(c.boost) == "boolean" and S.setBoost then
         pcall(S.setBoost, c.boost)
         if c.boost then
             if S.rowShadow then pcall(S.rowShadow, c.shadowsOff ~= false) end
