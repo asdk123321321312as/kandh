@@ -65,6 +65,7 @@ local UIS      = ref(game:GetService("UserInputService"))
 local TweenS   = ref(game:GetService("TweenService"))
 local Lighting = ref(game:GetService("Lighting"))
 local RunS     = ref(game:GetService("RunService"))
+local CAS      = ref(game:GetService("ContextActionService"))
 local Stats    = ref(game:GetService("Stats"))
 local WS       = ref(workspace)
 local LP       = Players.LocalPlayer
@@ -94,49 +95,67 @@ local BAD     = Color3.fromRGB(235, 95, 95)
 local CONFIG = { korbloxRight = false, headless = false, force = false, infJump = false, jumpLimit = -1, noclip = false }
 
 local S = {
+    accCurrent = 0, accOffsetY = 0, accAttr = "SleepHatPart", accLast = "не запускалось",
+    accTemplate = nil, accState = "idle", accMountAt = 0, accFailAt = 0, accCache = {},
+    accAlpha = 0, accGen = 0, accNode = nil, accHead = nil, accHandle = nil, accAtt = nil,
+    accOffsetCF = nil, accInfo = nil, accList = {}, accMode = nil, accWeld = nil, nativeFails = 0,
+    accTick = 0, accHeadAt = 0,
+    weldMode = false,
     hidingNow = false, origT = "SleepOrigT", partsFolder = nil,
 
+    tailAttr = "SleepTail",
+    noclipSaved = {}, noclipLock = false, touchAttr = "SleepOrigTouch",
+
+    speedOn = false, speedVal = 32, speedMode = "both", speedSaved = nil, speedWrite = false,
+
+    jumpBoost = false, jumpMul = 2, jumpWrite = false,
+    jumpBaseHum = nil, jumpBasePower = nil, jumpBaseHeight = nil,
+
     slideOn = false, slideVy = 0, slideReach = 2.6, slidePress = 18,
+
+    dashOn = false, dashKey = Enum.KeyCode.Q, dashDist = 14, dashCool = 0.6, dashCd = 0,
+    dashActive = false, dashT = 0, dashDur = 0.16, dashSpeed = 0, dashLeft = 0, dashDir = nil,
+    dashCapturing = false, dashKeyBtn = nil,
 
     skyMode = "off", skyStars = 0, skyFog = 600, skyClock = 1, skyTint = Color3.fromRGB(0, 0, 0),
     skyAmbient = Color3.fromRGB(0, 0, 0), skyOutdoor = Color3.fromRGB(0, 0, 0), skyBrightness = 1,
     skySaved = nil, ourSky = nil,
 
     boost = false, shadowsOff = false, fxOff = false, partsOff = false, texOff = false,
-    cap = 240, capOn = false,
+    cap = 240, capOn = false, graphics = "high",
     orig = {}, killedFx = {}, killedParts = {}, killedShadow = {}, killedTex = {},
     matSaved = setmetatable({}, { __mode = "k" }),
 
-    gradeFx = nil,
+    gradeFx = nil, bright = 0, contrast = 0, gamma = 1,
 
     landMode = "off", landCount = 14,
     circleMode = "off", circleSize = 1,
 
     trailOn = false, trailMode = "neon", trailWidth = 1, trailLife = 0.45,
-    trail = nil, trailAtt = {},
+    trail = nil, trailAtt = {}, trailRainbow = 0,
 
     headMode = "off", headSize = 1.6,
 
-    lightOn = false, lightBright = 2, lightRange = 18, lightColor = Color3.fromRGB(255, 220, 160),
-    lightObj = nil,
+    camSmooth = 0.45, camSmoothOn = true, camS = nil, camBound = false,
 
-    dogOn = false,
+    dogOn = false, idleT = 0,
 
     hudOn = false, hudFrame = nil, hudFps = nil, hudPing = nil, hudPos = nil,
 
     fxLayer = nil, petals = nil,
 
-    gui = nil, shell = nil, shellScale = nil, open = false, mouseSaved = nil,
+    gui = nil, shell = nil, shellScale = nil, open = false, openDeb = 0, mouseSaved = nil,
     pages = {}, tabBtns = {}, activeTab = nil,
     categoryLabel = nil, statusLabel = nil, statusToken = 0, toggleBtn = nil,
 
     setHeadless = nil, setKorR = nil, setForce = nil, setBoost = nil, setInf = nil,
-    setNoClip = nil, setHudRow = nil, setThird = nil, setSlide = nil, visSlide = nil,
+    setNoClip = nil, setHudRow = nil, setThird = nil, setSpeed = nil, setDash = nil,
+    setJumpBoost = nil, visJumpMul = nil, setSlide = nil, visSlide = nil,
     rowShadow = nil, rowFx = nil, rowParts = nil, rowTex = nil,
 
-    visJump = nil, visFov = nil, visCap = nil,
-    visLandN = nil, visTrailW = nil, visTrailL = nil, visHeadSize = nil, visCircSize = nil,
-    visLightB = nil, visLightR = nil,
+    visOffset = nil, visAlpha = nil, visSpeed = nil, visDashDist = nil, visDashCool = nil,
+    visJump = nil, visFov = nil, visCap = nil, paintMode = nil,
+    visLandN = nil, visTrailW = nil, visTrailL = nil, visHeadSize = nil, visSmooth = nil, visCircSize = nil,
 
     cfg = nil,
 
@@ -157,6 +176,23 @@ S.watched = setmetatable({}, { __mode = "k" })
 S.charMode = setmetatable({}, { __mode = "k" })
 S.cmTries = setmetatable({}, { __mode = "k" })
 S.savedCharMesh = setmetatable({}, { __mode = "k" })
+
+local ACCS = {
+    { id = 132809431,       name = "Doomsekkar" },
+    { id = 74891470,        name = "Frozen Horns" },
+    { id = 215718515,       name = "Fiery Horns" },
+    { id = 1744060292,      name = "Poisoned Horns" },
+    { id = 10159600649,     name = "8-bit Pixel Crown" },
+    { id = 439945661,       name = "Silver King" },
+    { id = 1223107595,      name = "Santa Tentacles" },
+    { id = 102887469225690, name = "Blue Inferno Skull" },
+}
+
+local HAZ = {
+    "kill", "damage", "dmg", "hurt", "lava", "spike", "saw", "trap", "hazard",
+    "death", "die", "void", "poison", "acid", "burn", "crush", "squash",
+    "checkpoint", "check_point", "respawn", "reset", "teleport", "killbrick",
+}
 
 local TABS = {
     { id = "look", label = "Внешка" },
@@ -199,8 +235,20 @@ local function saveNow()
         infJump = CONFIG.infJump,
         jumpLimit = CONFIG.jumpLimit,
         noclip = CONFIG.noclip,
+        acc = S.accCurrent,
+        accOffset = S.accOffsetY,
+        accAlpha = S.accAlpha,
+        speedOn = S.speedOn,
+        speedVal = S.speedVal,
+        speedMode = S.speedMode,
+        jumpBoost = S.jumpBoost,
+        jumpMul = S.jumpMul,
         slideOn = S.slideOn,
         slideVy = S.slideVy,
+        dashOn = S.dashOn,
+        dashKey = S.dashKey.Name,
+        dashDist = S.dashDist,
+        dashCool = S.dashCool,
         sky = S.skyMode,
         boost = S.boost,
         shadowsOff = S.shadowsOff,
@@ -223,10 +271,8 @@ local function saveNow()
         trailLife = S.trailLife,
         headMode = S.headMode,
         headSize = S.headSize,
-        lightOn = S.lightOn,
-        lightBright = S.lightBright,
-        lightRange = S.lightRange,
-        lightColor = { S.lightColor.R, S.lightColor.G, S.lightColor.B },
+        camSmooth = S.camSmooth,
+        camSmoothOn = S.camSmoothOn,
         dogOn = S.dogOn,
     }
     local ok, data = pcall(function() return game:GetService("HttpService"):JSONEncode(c) end)
@@ -264,7 +310,7 @@ end
 
 loadCfg()
 
--- ============================== поиск персонажа ==============================
+-- ============================== поиск целей ==============================
 
 local function addModel(list, seen, m)
     if not m or seen[m] then return end
@@ -360,6 +406,19 @@ local function headParts(char)
     return out
 end
 
+local function headAccessories(char, parts)
+    local set = {}
+    for _, p in ipairs(parts) do set[p] = true end
+    local out = {}
+    for _, d in ipairs(char:GetChildren()) do
+        if d:IsA("Accessory") or d:IsA("Hat") then
+            local w = d:FindFirstChildWhichIsA("Weld", true)
+            if w and (set[w.Part0] or set[w.Part1]) then table.insert(out, d) end
+        end
+    end
+    return out
+end
+
 local function applyHeadless(char, on)
     if not char then return end
     local parts = headParts(char)
@@ -371,19 +430,12 @@ local function applyHeadless(char, on)
             if d:IsA("Decal") then setHidden(d, on) end
         end
     end
-    for _, acc in ipairs(char:GetChildren()) do
-        if acc:IsA("Accessory") or acc:IsA("Hat") then
-            local w = acc:FindFirstChildWhichIsA("Weld", true)
-            local touches = false
-            for _, p in ipairs(parts) do
-                if w and (w.Part0 == p or w.Part1 == p) then touches = true break end
-            end
-            if touches then
-                for _, d in ipairs(acc:GetDescendants()) do
-                    if d:IsA("BasePart") or d:IsA("Decal") then
-                        if d:IsA("BasePart") then hookPart(d) end
-                        setHidden(d, on)
-                    end
+    for _, acc in ipairs(headAccessories(char, parts)) do
+        if not acc:GetAttribute("SleepHat") then
+            for _, d in ipairs(acc:GetDescendants()) do
+                if d:IsA("BasePart") or d:IsA("Decal") then
+                    if d:IsA("BasePart") then hookPart(d) end
+                    setHidden(d, on)
                 end
             end
         end
@@ -396,8 +448,10 @@ local function getFolder()
     if S.partsFolder and S.partsFolder.Parent then return S.partsFolder end
     local f = WS:FindFirstChild("SleepParts")
     if not f or not f:IsA("Folder") then
+        if f then f = nil end
         f = Instance.new("Folder")
         f.Name = "SleepParts"
+        f.Archivable = true
         f.Parent = WS
     end
     S.partsFolder = f
@@ -411,6 +465,9 @@ local function myChar()
     for _, m in ipairs(S.scanCache) do
         if m.Parent and m:FindFirstChild("Head") then return m end
     end
+    local cam = WS.CurrentCamera
+    local subj = cam and cam.CameraSubject
+    if subj and subj.Parent and subj.Parent:FindFirstChild("Head") then return subj.Parent end
     return nil
 end
 
@@ -418,7 +475,7 @@ local function headPartOf(char)
     if not char then return nil end
     local hum = char:FindFirstChildOfClass("Humanoid")
 
-    local direct = char:FindFirstChild("Head")
+    local direct = char:FindFirstChild("Head") or char:FindFirstChild("head")
     if direct then
         if direct:IsA("BasePart") then return direct end
         local best, bestSize = nil, -1
@@ -445,6 +502,12 @@ local function headPartOf(char)
         r = fromMotor(hum:FindFirstChild("Neck"))
         if r then return r end
     end
+    for _, d in ipairs(char:GetDescendants()) do
+        if d:IsA("Motor6D") and d.Name:lower():find("neck", 1, true) then
+            r = fromMotor(d)
+            if r then return r end
+        end
+    end
 
     if hum and hum.RootPart then return hum.RootPart end
     return char.PrimaryPart
@@ -464,6 +527,444 @@ local function resolveHead()
         if h and h.Parent then return h end
     end
     return nil
+end
+
+-- ============================== аксессуары ==============================
+
+local function hasAcc()
+    return S.accNode ~= nil and S.accNode.Parent ~= nil
+end
+
+local function clearAcc()
+    if S.accWeld then pcall(function() S.accWeld:Destroy() end) end
+    S.accWeld = nil
+    if S.accNode then pcall(function() S.accNode:Destroy() end) end
+    S.accNode, S.accHead, S.accHandle, S.accAtt, S.accOffsetCF = nil, nil, nil, nil, nil
+    S.accMode = nil
+    S.accHeadAt = 0
+    table.clear(S.accList)
+end
+
+local function grab(container)
+    for _, o in ipairs(container) do
+        if o:IsA("Accessory") or o:IsA("Hat") then return o end
+        for _, d in ipairs(o:GetDescendants()) do
+            if d:IsA("Accessory") or d:IsA("Hat") then return d end
+        end
+    end
+    for _, o in ipairs(container) do
+        if o:IsA("BasePart") then return o end
+        for _, d in ipairs(o:GetDescendants()) do
+            if d:IsA("BasePart") then return d end
+        end
+    end
+end
+
+local function loadAcc(id)
+    if S.accCache[id] then return S.accCache[id] end
+    local errs = {}
+    local ok, objs = pcall(function() return game:GetObjects("rbxassetid://" .. id) end)
+    if ok and objs and #objs > 0 then
+        local g = grab(objs)
+        if g then S.accCache[id] = g return g end
+        table.insert(errs, "GetObjects без частей")
+    else
+        table.insert(errs, "GetObjects")
+    end
+    local ok2, model = pcall(function() return game:GetService("InsertService"):LoadAsset(id) end)
+    if ok2 and model then
+        local g = grab(model:GetChildren())
+        if g then S.accCache[id] = g return g end
+        table.insert(errs, "LoadAsset без частей")
+    else
+        table.insert(errs, "LoadAsset")
+    end
+    return nil, table.concat(errs, " | ")
+end
+
+local mountAcc
+
+local function loadAccAsync(id)
+    S.accGen = (S.accGen or 0) + 1
+    local gen = S.accGen
+    S.accState = "loading"
+    S.accLast = "загрузка ассета"
+    task.spawn(function()
+        local why = "?"
+        for attempt = 1, 4 do
+            if S.accGen ~= gen or S.accCurrent ~= id then return end
+            local ok, res = pcall(function()
+                local h, e = loadAcc(id)
+                if not h then error(e or "нет частей") end
+                return h
+            end)
+            if S.accGen ~= gen or S.accCurrent ~= id then return end
+            if ok then
+                S.accTemplate = res
+                S.accState = "ready"
+                S.accLast = "ассет готов"
+                S.accMountAt = 0
+                pcall(mountAcc)
+                return
+            end
+            why = tostring(res)
+            S.accLast = "ошибка: " .. why
+            task.wait(0.35 * attempt)
+        end
+        if S.accGen ~= gen then return end
+        S.accState = "failed"
+        S.accFailAt = os.clock()
+    end)
+end
+
+local function handleFrom(template)
+    if template:IsA("Accessory") or template:IsA("Hat") then
+        return template:FindFirstChild("Handle") or template:FindFirstChildWhichIsA("BasePart", true)
+    end
+    if template:IsA("BasePart") then return template end
+    return template:FindFirstChildWhichIsA("BasePart", true)
+end
+
+local function accPartsOf(inst)
+    local out = {}
+    if inst:IsA("BasePart") then table.insert(out, inst) end
+    for _, d in ipairs(inst:GetDescendants()) do
+        if d:IsA("BasePart") or d:IsA("Decal") or d:IsA("Texture") then table.insert(out, d) end
+    end
+    return out
+end
+
+local function accAlphaApply(inst)
+    local a = S.accAlpha or 0
+    for _, p in ipairs(accPartsOf(inst)) do
+        local orig = p:GetAttribute("SleepAccT")
+        if orig == nil then
+            orig = p.Transparency
+            pcall(function() p:SetAttribute("SleepAccT", orig) end)
+        end
+        pcall(function() p.Transparency = math.max(orig, a) end)
+    end
+end
+
+local function applyAccAlpha()
+    if S.accNode then pcall(accAlphaApply, S.accNode) end
+end
+
+local function stripJoints(inst)
+    for _, d in ipairs(inst:GetDescendants()) do
+        if d:IsA("JointInstance") or d:IsA("WeldConstraint") then pcall(function() d:Destroy() end) end
+    end
+end
+
+local function prepPart(p)
+    p.Anchored = false
+    p.CanCollide = false
+    p.CanQuery = false
+    p.CanTouch = false
+    p.CastShadow = false
+    p.Archivable = true
+    pcall(function() p.Massless = true end)
+    pcall(function() p.LocalTransparencyModifier = 0 end)
+end
+
+local function hatAttachment(handle)
+    for _, n in ipairs({ "HatAttachment", "AccessoryAttachment", "HatAttachment2" }) do
+        local a = handle:FindFirstChild(n)
+        if a and a:IsA("Attachment") then return a end
+    end
+    return handle:FindFirstChildWhichIsA("Attachment")
+end
+
+local function headMountCF(head)
+    local att = head:FindFirstChild("HatAttachment")
+        or head:FindFirstChild("HairAttachment")
+        or head:FindFirstChild("AccessoryAttachment")
+    local base
+    if att and att:IsA("Attachment") then
+        base = att.WorldCFrame
+    else
+        local s = head.Size
+        base = head.CFrame * CFrame.new(0, s.Y * 0.55, -s.Z * 0.35)
+    end
+    return base * CFrame.new(0, S.accOffsetY, 0)
+end
+
+local function syncAccPose()
+    if not hasAcc() then return end
+    local handle = S.accHandle
+    if not handle or not handle.Parent then return end
+    local head = S.accHead
+    if not head or not head.Parent then return end
+    handle.CFrame = headMountCF(head)
+end
+
+local function accMark(node)
+    node:SetAttribute(S.accAttr, true)
+    node:SetAttribute("SleepHat", true)
+    for _, d in ipairs(node:GetDescendants()) do
+        pcall(function() d:SetAttribute(S.accAttr, true) end)
+    end
+end
+
+local function unhook(handle, head)
+    for _, d in ipairs(handle:GetChildren()) do
+        if d:IsA("JointInstance") or d:IsA("WeldConstraint") then pcall(function() d:Destroy() end) end
+    end
+    if head then
+        for _, d in ipairs(head:GetChildren()) do
+            if (d:IsA("JointInstance") or d:IsA("WeldConstraint")) and (d.Part0 == handle or d.Part1 == handle) then
+                pcall(function() d:Destroy() end)
+            end
+        end
+    end
+    S.accWeld = nil
+end
+
+local function weldedTo(handle, head)
+    if not handle or not head then return false end
+    for _, d in ipairs(handle:GetChildren()) do
+        if d:IsA("JointInstance") or d:IsA("WeldConstraint") then
+            if d.Part0 == head or d.Part1 == head then return true end
+        end
+    end
+    for _, d in ipairs(head:GetChildren()) do
+        if d:IsA("JointInstance") or d:IsA("WeldConstraint") then
+            if d.Part0 == handle or d.Part1 == handle then return true end
+        end
+    end
+    return false
+end
+
+local function tryNative(tpl, hum, char, head)
+    if S.nativeFails >= 2 then return nil end
+    if not (tpl:IsA("Accessory") or tpl:IsA("Hat")) then return nil end
+    local ok, clone = pcall(function() return tpl:Clone() end)
+    if not ok or not clone then return nil end
+    accMark(clone)
+    for _, d in ipairs(clone:GetDescendants()) do
+        if d:IsA("BasePart") then prepPart(d) end
+    end
+    pcall(function() clone:PivotTo(headMountCF(head)) end)
+    local okAdd = pcall(function() hum:AddAccessory(clone) end)
+    local h = clone:FindFirstChild("Handle") or clone:FindFirstChildWhichIsA("BasePart", true)
+    if okAdd and h and h:IsDescendantOf(char) and weldedTo(h, head) then
+        if (h.Position - head.Position).Magnitude < 4 then
+            return clone, h
+        end
+    end
+    pcall(function() clone:Destroy() end)
+    S.nativeFails = S.nativeFails + 1
+    return nil
+end
+
+local function buildManual(tpl, src, head)
+    local node = Instance.new("Model")
+    node.Name = "SleepHat"
+    node.Archivable = true
+    accMark(node)
+
+    local handle = src:Clone()
+    handle.Name = "Handle"
+    prepPart(handle)
+    handle.Transparency = 0
+    handle:SetAttribute(S.accAttr, true)
+    handle.Parent = node
+
+    local parts = { handle }
+    for _, d in ipairs(tpl:GetDescendants()) do
+        if d:IsA("BasePart") and d ~= src then
+            local c = d:Clone()
+            prepPart(c)
+            c:SetAttribute(S.accAttr, true)
+            c.Parent = node
+            table.insert(parts, c)
+        end
+    end
+
+    stripJoints(node)
+    for i = 2, #parts do
+        local w = Instance.new("WeldConstraint")
+        w.Part0 = handle
+        w.Part1 = parts[i]
+        w.Parent = parts[i]
+    end
+
+    local headSize = math.max(head.Size.X, head.Size.Y, head.Size.Z)
+    if #parts == 1 then
+        local biggest = math.max(handle.Size.X, handle.Size.Y, handle.Size.Z)
+        if biggest < 0.25 then handle.Size = handle.Size * (0.6 / math.max(biggest, 0.01)) end
+    end
+
+    local okBB, bbSize = pcall(function()
+        local _, s = node:GetBoundingBox()
+        return s
+    end)
+    if okBB and bbSize then
+        local big = math.max(bbSize.X, bbSize.Y, bbSize.Z)
+        if big > 1e-3 then
+            local ratio = big / math.max(headSize, 0.01)
+            if ratio > 5 or ratio < 0.2 then
+                local f = math.clamp(1.5 / ratio, 0.05, 20)
+                pcall(function() node:ScaleTo(f) end)
+            end
+        end
+    end
+
+    return node, handle
+end
+
+function mountAcc()
+    if S.accState ~= "ready" then return end
+    if not S.accTemplate then
+        S.accState = "idle"
+        return
+    end
+    if hasAcc() then return end
+    local char = LP.Character or myChar()
+    local head = headPartOf(char)
+    if not char or not head then
+        S.accLast = "нет головы"
+        return
+    end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if not hum then
+        S.accLast = "нет Humanoid"
+        return
+    end
+    local tpl = S.accTemplate
+    local src = handleFrom(tpl)
+    if not src then
+        S.accState = "failed"
+        S.accFailAt = os.clock()
+        return
+    end
+
+    local node, handle, mode = tryNative(tpl, hum, char, head)
+
+    if not node then
+        local okB, n2, h2 = pcall(buildManual, tpl, src, head)
+        if not okB or not n2 then
+            S.accLast = "сборка не удалась"
+            S.accState = "failed"
+            S.accFailAt = os.clock()
+            return
+        end
+        node, handle, mode = n2, h2, "weld"
+    else
+        mode = "native"
+    end
+
+    S.accHead = head
+    S.accHeadAt = os.clock()
+    S.accHandle = handle
+    S.accNode = node
+    S.accMode = mode
+    S.accList = accPartsOf(node)
+
+    if mode == "native" then
+        pcall(accAlphaApply, node)
+        S.accLast = "надет (native)"
+    else
+        node.Parent = getFolder()
+        handle.Anchored = false
+        handle.CFrame = headMountCF(head)
+        local w = Instance.new("WeldConstraint")
+        w.Part0 = handle
+        w.Part1 = head
+        w.Parent = handle
+        S.accWeld = w
+        pcall(accAlphaApply, node)
+        S.accLast = "надет (weld)"
+    end
+
+    task.delay(0.35, function()
+        if S.accNode ~= node then return end
+        if not handle.Parent then return end
+        if not head.Parent then return end
+        unhook(handle, head)
+        if node.Parent ~= getFolder() then pcall(function() node.Parent = getFolder() end) end
+        handle.Anchored = true
+        handle.CFrame = headMountCF(head)
+        S.accMode = "cframe"
+        S.accLast = "надет (слежение)"
+    end)
+end
+
+track(RunS.RenderStepped:Connect(function()
+    if S.accCurrent == 0 then return end
+    if not hasAcc() then return end
+    local h = S.accHandle
+    if not h or not h.Parent then return end
+
+    S.accTick = S.accTick + 1
+    if S.accTick % 4 == 0 then
+        for i = 1, #S.accList do
+            local p = S.accList[i]
+            if p.Parent and p.LocalTransparencyModifier ~= 0 then p.LocalTransparencyModifier = 0 end
+        end
+    end
+
+    local head = S.accHead
+    if not head or not head.Parent then
+        local now = os.clock()
+        if now - S.accHeadAt > 0.5 then
+            S.accHeadAt = now
+            head = headPartOf(LP.Character or myChar())
+            S.accHead = head
+        end
+    end
+    if not head or not head.Parent then return end
+
+    if S.accMode ~= "cframe" then
+        if (h.Position - head.Position).Magnitude > 2.5 then
+            h.CFrame = headMountCF(head)
+        end
+        return
+    end
+
+    h.CFrame = headMountCF(head)
+end))
+
+task.spawn(function()
+    while true do
+        task.wait(0.25)
+        if S.accCurrent == 0 then continue end
+        if not hasAcc() then continue end
+        local c = LP.Character or myChar()
+        if not c then continue end
+        local want = getFolder()
+        if S.accNode.Parent ~= want then
+            pcall(function() S.accNode.Parent = want end)
+        end
+    end
+end)
+
+local function setAcc(id)
+    S.accGen = (S.accGen or 0) + 1
+    S.accCurrent = id
+    S.nativeFails = 0
+    pcall(clearAcc)
+    S.accTemplate = nil
+    S.accMountAt = 0
+    if id == 0 then
+        S.accState = "idle"
+        S.accLast = "снято"
+        return
+    end
+    S.accState = "idle"
+    loadAccAsync(id)
+end
+
+local function reAcc()
+    pcall(clearAcc)
+    S.accMountAt = 0
+    if S.accCurrent == 0 then return end
+    if S.accTemplate then
+        S.accState = "ready"
+        task.defer(function() pcall(mountAcc) end)
+    else
+        loadAccAsync(S.accCurrent)
+    end
 end
 
 -- ============================== коробокс (правая нога) ==============================
@@ -563,6 +1064,7 @@ local function buildKorbloxLeg(char, upper, lower, foot)
     part.TopSurface = Enum.SurfaceType.Smooth
     part.BottomSurface = Enum.SurfaceType.Smooth
     part.Parent = getFolder()
+    if not part.Parent then part.Parent = char end
 
     local weld = Instance.new("WeldConstraint")
     weld.Part0 = part
@@ -591,6 +1093,7 @@ local function applyKorbloxRight(char, on)
         S.cmTries[char] = (S.cmTries[char] or 0) + 1
         if S.cmTries[char] > 5 then
             S.charMode[char] = "weld"
+            S.weldMode = true
         else
             for _, d in ipairs(char:GetChildren()) do
                 if d:IsA("CharacterMesh") and d.BodyPart == Enum.BodyPart.RightLeg and not d.Name:match("^SleepKorblox") then
@@ -617,15 +1120,43 @@ end
 local function cleanupParts(list)
     if not S.partsFolder or not S.partsFolder.Parent then return end
     for _, p in ipairs(S.partsFolder:GetChildren()) do
-        local w = p:FindFirstChildWhichIsA("WeldConstraint")
+        if S.tailAttr and p:GetAttribute(S.tailAttr) then continue end
+
+        if p:GetAttribute(S.accAttr) then
+            local alive = false
+            if S.accNode and (p == S.accNode or p:IsDescendantOf(S.accNode) or S.accNode:IsDescendantOf(p)) then
+                alive = true
+            else
+                local h = p:IsA("BasePart") and p or p:FindFirstChild("Handle", true)
+                if h and h.Parent then
+                    for i = 1, #list do
+                        if h:IsDescendantOf(list[i]) then
+                            alive = true
+                            break
+                        end
+                    end
+                end
+            end
+            if not alive then pcall(function() p:Destroy() end) end
+            continue
+        end
+
         local alive = false
-        if w then
+        local function check(w)
+            if not w then return end
             for i = 1, #list do
                 local c = list[i]
                 if (w.Part0 and w.Part0:IsDescendantOf(c)) or (w.Part1 and w.Part1:IsDescendantOf(c)) then
                     alive = true
-                    break
+                    return
                 end
+            end
+        end
+        if p:IsA("BasePart") then check(p:FindFirstChildWhichIsA("WeldConstraint")) end
+        if not alive then
+            for _, d in ipairs(p:GetDescendants()) do
+                if d:IsA("WeldConstraint") then check(d) end
+                if alive then break end
             end
         end
         if not alive then pcall(function() p:Destroy() end) end
@@ -649,25 +1180,36 @@ local function unstick(char)
     end
 end
 
-local noclipSaved = {}
+local function noclipOne(d, on)
+    if not d:IsA("BasePart") then return end
+    if on then
+        if S.noclipSaved[d] == nil then S.noclipSaved[d] = d.CanCollide end
+        if d.CanCollide then pcall(function() d.CanCollide = false end) end
+    else
+        local o = S.noclipSaved[d]
+        S.noclipSaved[d] = nil
+        if o ~= nil then pcall(function() d.CanCollide = o end) end
+    end
+end
 
 local function restoreNoclip()
-    for d, o in pairs(noclipSaved) do
+    for d, o in pairs(S.noclipSaved) do
         if d.Parent then pcall(function() d.CanCollide = o end) end
+        S.noclipSaved[d] = nil
     end
-    table.clear(noclipSaved)
+    table.clear(S.noclipSaved)
 end
 
 local function setNoClip(char, on)
     if on then
+        if S.noclipLock then return end
+        S.noclipLock = true
         if char then
             for _, d in ipairs(char:GetDescendants()) do
-                if d:IsA("BasePart") and d.CanCollide then
-                    noclipSaved[d] = true
-                    pcall(function() d.CanCollide = false end)
-                end
+                if d:IsA("BasePart") then noclipOne(d, true) end
             end
         end
+        S.noclipLock = false
         return
     end
     restoreNoclip()
@@ -677,15 +1219,205 @@ end
 
 track(RunS.RenderStepped:Connect(function()
     if not CONFIG.noclip then return end
+    if S.noclipLock then return end
     local c = LP.Character
     if not c then return end
     for _, d in ipairs(c:GetChildren()) do
-        if d:IsA("BasePart") and d.CanCollide then
-            noclipSaved[d] = true
-            d.CanCollide = false
+        if d:IsA("BasePart") and d.CanCollide then noclipOne(d, true) end
+    end
+    for _, acc in ipairs(c:GetChildren()) do
+        if acc:IsA("Accessory") or acc:IsA("Hat") then
+            for _, d in ipairs(acc:GetDescendants()) do
+                if d:IsA("BasePart") and d.CanCollide then noclipOne(d, true) end
+            end
         end
     end
 end))
+
+-- ============================== спидхак ==============================
+
+local function speedHum()
+    local char = LP.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if not hum or hum.Health <= 0 then return nil, nil end
+    local root = hum.RootPart
+    if not root then return nil, nil end
+    return hum, root
+end
+
+local function applySpeed(on)
+    if on then
+        local hum = speedHum()
+        if hum then
+            if S.speedSaved == nil then S.speedSaved = hum.WalkSpeed end
+            S.speedWrite = true
+            pcall(function() hum.WalkSpeed = S.speedVal end)
+            S.speedWrite = false
+        end
+    else
+        local hum = speedHum()
+        if hum then
+            S.speedWrite = true
+            pcall(function() hum.WalkSpeed = S.speedSaved or 16 end)
+            S.speedWrite = false
+            local root = hum.RootPart
+            if root then
+                pcall(function()
+                    local v = root.AssemblyLinearVelocity
+                    root.AssemblyLinearVelocity = Vector3.new(0, v.Y, 0)
+                end)
+            end
+        end
+        S.speedSaved = nil
+    end
+    S.speedOn = on
+end
+
+local function speedStep(dt)
+    if not S.speedOn then return end
+    if S.dashActive then return end
+    local hum, root = speedHum()
+    if not hum then return end
+
+    if S.slideOn and hum.FloorMaterial == Enum.Material.Air then return end
+
+    if S.speedMode ~= "cframe" then
+        if hum.WalkSpeed ~= S.speedVal and not S.speedWrite then
+            S.speedWrite = true
+            pcall(function() hum.WalkSpeed = S.speedVal end)
+            S.speedWrite = false
+        end
+    end
+
+    local mv = hum.MoveDirection
+    if mv.Magnitude < 0.1 then return end
+    local dir = mv.Unit
+
+    if S.speedMode == "cframe" then
+        local cf = root.CFrame
+        root.CFrame = cf + dir * (S.speedVal * dt)
+        local v = root.AssemblyLinearVelocity
+        root.AssemblyLinearVelocity = Vector3.new(0, v.Y, 0)
+        return
+    end
+
+    if S.speedMode == "walkspeed" then return end
+
+    local want = dir * S.speedVal
+    local v = root.AssemblyLinearVelocity
+    local horiz = Vector3.new(v.X, 0, v.Z)
+    if (horiz - want).Magnitude > 0.6 then
+        pcall(function() root.AssemblyLinearVelocity = Vector3.new(want.X, v.Y, want.Z) end)
+    end
+end
+
+local speedBoundOk = pcall(function()
+    RunS:BindToRenderStep("SleepSpeed", Enum.RenderPriority.Last.Value - 3, speedStep)
+end)
+if not speedBoundOk then
+    track(RunS.RenderStepped:Connect(speedStep))
+end
+
+-- ============================== дэш ==============================
+
+local function dashDir()
+    local char = LP.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if not hum then return nil end
+    local mv = hum.MoveDirection
+    local flat = Vector3.new(mv.X, 0, mv.Z)
+    if flat.Magnitude > 0.1 then return flat.Unit end
+    local cam = WS.CurrentCamera
+    if not cam then return nil end
+    local look = cam.CFrame.LookVector
+    flat = Vector3.new(look.X, 0, look.Z)
+    if flat.Magnitude < 0.05 then return nil end
+    return flat.Unit
+end
+
+local function dashClamp(root, dir, dist)
+    if CONFIG.noclip then return dist end
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = { LP.Character }
+    local origin = root.Position
+    local hit = WS:Raycast(origin, dir * (dist + 1.2), params)
+    if hit then
+        local d = (hit.Position - origin).Magnitude - 0.7
+        return math.clamp(d, 2, dist)
+    end
+    return dist
+end
+
+local function dashStep(dt)
+    if not S.dashActive then return end
+    local hum, root = speedHum()
+    if not hum or not root then
+        S.dashActive = false
+        return
+    end
+    if S.dashT >= S.dashDur or S.dashLeft <= 0 then
+        S.dashActive = false
+        local v = root.AssemblyLinearVelocity
+        local keep = hum.WalkSpeed
+        if keep < 1 then keep = 16 end
+        local d = S.dashDir or Vector3.zero
+        pcall(function()
+            root.AssemblyLinearVelocity = Vector3.new(d.X * keep, v.Y, d.Z * keep)
+        end)
+        return
+    end
+    S.dashT = S.dashT + dt
+    local step = math.min(S.dashLeft, S.dashSpeed * dt)
+    S.dashLeft = S.dashLeft - step
+    local cf = root.CFrame
+    root.CFrame = cf + S.dashDir * step
+    local v = root.AssemblyLinearVelocity
+    pcall(function() root.AssemblyLinearVelocity = Vector3.new(0, v.Y, 0) end)
+end
+
+local function doDash()
+    if not S.dashOn then return end
+    if S.dashCapturing then return end
+    if S.dashActive then return end
+    if os.clock() < (S.dashCd or 0) then return end
+    local hum, root = speedHum()
+    if not hum or not root then return end
+    local dir = dashDir()
+    if not dir then return end
+    local dist = dashClamp(root, dir, S.dashDist)
+    if dist < 1 then return end
+
+    S.dashActive = true
+    S.dashT = 0
+    S.dashLeft = dist
+    S.dashDir = dir
+    S.dashDur = math.clamp(dist / 95, 0.08, 0.22)
+    S.dashSpeed = dist / S.dashDur
+    S.dashCd = os.clock() + S.dashCool
+
+    pcall(function() hum:ChangeState(Enum.HumanoidStateType.Running) end)
+end
+
+local dashBoundOk = pcall(function()
+    RunS:BindToRenderStep("SleepDash", Enum.RenderPriority.Last.Value - 2, dashStep)
+end)
+if not dashBoundOk then
+    track(RunS.RenderStepped:Connect(dashStep))
+end
+
+local function bindDash()
+    pcall(function() CAS:UnbindAction("SleepDash") end)
+    if not S.dashOn then return end
+    pcall(function()
+        CAS:BindActionAtPriority("SleepDash", function(_, state)
+            if state ~= Enum.UserInputState.Begin then return Enum.ContextActionResult.Pass end
+            if S.dashCapturing then return Enum.ContextActionResult.Pass end
+            doDash()
+            return Enum.ContextActionResult.Pass
+        end, false, Enum.ContextActionPriority.High.Value, S.dashKey)
+    end)
+end
 
 -- ============================== pixel slide ==============================
 
@@ -694,9 +1426,11 @@ local function findWall(root, char)
     local params = RaycastParams.new()
     params.FilterType = Enum.RaycastFilterType.Exclude
     params.FilterDescendantsInstances = { char }
+    local reach = S.slideReach or 2.6
     for i = 0, 7 do
         local ang = (math.pi * 2 / 8) * i
-        local hit = WS:Raycast(root.Position, Vector3.new(math.cos(ang), 0, math.sin(ang)) * (S.slideReach or 2.6), params)
+        local dir = Vector3.new(math.cos(ang), 0, math.sin(ang))
+        local hit = WS:Raycast(root.Position, dir * reach, params)
         if hit and hit.Normal then
             local flat = Vector3.new(hit.Normal.X, 0, hit.Normal.Z)
             if flat.Magnitude > 0.35 then
@@ -712,27 +1446,131 @@ end
 
 local function slideStep(dt)
     if not S.slideOn then return end
+    if S.dashActive then return end
     local char = LP.Character
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     if not hum or hum.Health <= 0 then return end
     local root = hum.RootPart
-    if not root or root.Anchored then return end
+    if not root then return end
     if hum.FloorMaterial ~= Enum.Material.Air then return end
+    if root.Anchored then return end
 
     local wall = findWall(root, char)
     if not wall then return end
 
     local into = -wall.normal
+    local press = S.slidePress or 18
     local v = root.AssemblyLinearVelocity
-    local vy = v.Y + ((S.slideVy or 0) - v.Y) * math.clamp(dt * 14, 0, 1)
+    local target = S.slideVy or 0
+    local vy = v.Y + (target - v.Y) * math.clamp(dt * 14, 0, 1)
+
     pcall(function()
-        root.AssemblyLinearVelocity = Vector3.new(into.X * (S.slidePress or 18), vy, into.Z * (S.slidePress or 18))
+        root.AssemblyLinearVelocity = Vector3.new(into.X * press, vy, into.Z * press)
     end)
 end
 
-pcall(function()
+local slideBoundOk = pcall(function()
     RunS:BindToRenderStep("SleepSlide", Enum.RenderPriority.Last.Value - 4, slideStep)
 end)
+if not slideBoundOk then
+    track(RunS.RenderStepped:Connect(slideStep))
+end
+
+-- ============================== захват клавиши ==============================
+
+local function captureKey(cb, flag, btn, label)
+    if S[flag] then return end
+    S[flag] = true
+    local conn
+    local function stop()
+        S[flag] = false
+        if conn then pcall(function() conn:Disconnect() end) end
+    end
+    conn = UIS.InputBegan:Connect(function(input)
+        if not S[flag] then return end
+        if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
+        if input.KeyCode == Enum.KeyCode.Unknown then return end
+        stop()
+        if input.KeyCode == Enum.KeyCode.Escape then
+            if btn and label then btn.Text = label() end
+            return
+        end
+        cb(input.KeyCode)
+    end)
+    task.delay(6, function()
+        if not S[flag] then return end
+        stop()
+        if btn and label then btn.Text = label() end
+    end)
+end
+
+-- ============================== защита ==============================
+
+local function isHazName(name)
+    local n = name:lower()
+    for i = 1, #HAZ do
+        if n:find(HAZ[i], 1, true) then return true end
+    end
+    return false
+end
+
+local function protectPart(d, on)
+    if not d:IsA("BasePart") then return end
+    local char = LP.Character
+    if char and d:IsDescendantOf(char) then return end
+    if on then
+        if not isHazName(d.Name) then return end
+        if d:GetAttribute(S.touchAttr) == nil then
+            pcall(function() d:SetAttribute(S.touchAttr, d.CanTouch) end)
+        end
+        if d.CanTouch then pcall(function() d.CanTouch = false end) end
+    else
+        local o = d:GetAttribute(S.touchAttr)
+        if o ~= nil then
+            pcall(function() d.CanTouch = o end)
+            pcall(function() d:SetAttribute(S.touchAttr, nil) end)
+        end
+    end
+end
+
+local function scanHazards()
+    if not S.protectParts then return end
+    local n = 0
+    for _, d in ipairs(WS:GetDescendants()) do
+        if d:IsA("BasePart") and isHazName(d.Name) then
+            protectPart(d, true)
+            n = n + 1
+            if n > 8000 then break end
+        end
+    end
+    print("[Sleep] защищено частей:", n)
+end
+
+local function clearHazards()
+    for _, d in ipairs(WS:GetDescendants()) do
+        if d:IsA("BasePart") and d:GetAttribute(S.touchAttr) ~= nil then
+            protectPart(d, false)
+        end
+    end
+end
+
+local function healNow()
+    local char = LP.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if hum and hum.Health > 0 then pcall(function() hum.Health = hum.MaxHealth end) end
+end
+
+task.spawn(function()
+    while true do
+        task.wait(5)
+        if S.protectParts then pcall(scanHazards) end
+    end
+end)
+
+track(WS.DescendantAdded:Connect(function(d)
+    if not S.protectParts then return end
+    if d:IsA("BasePart") and isHazName(d.Name) then pcall(protectPart, d, true) end
+end))
 
 -- ============================== fov ==============================
 
@@ -760,9 +1598,38 @@ end
 
 bindCam(WS.CurrentCamera)
 track(WS:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
+    S.camS = nil
     bindCam(WS.CurrentCamera)
     applyFov()
 end))
+
+-- ============================== плавность камеры ==============================
+
+local function camSmoothStep(dt)
+    if not S.camSmoothOn or S.camSmooth <= 0.01 then
+        S.camS = nil
+        return
+    end
+    local cam = WS.CurrentCamera
+    if not cam then return end
+    if cam.CameraType == Enum.CameraType.Scriptable then
+        S.camS = nil
+        return
+    end
+    local target = cam.CFrame
+    if not S.camS then
+        S.camS = target
+        return
+    end
+    local a = 1 - math.exp(-dt * (14 + S.camSmooth * 46))
+    S.camS = S.camS:Lerp(target, a)
+    cam.CFrame = S.camS
+end
+
+pcall(function()
+    RunS:BindToRenderStep("SleepCamSmooth", Enum.RenderPriority.Camera.Value + 1, camSmoothStep)
+    S.camBound = true
+end)
 
 -- ============================== третье лицо ==============================
 
@@ -816,7 +1683,8 @@ local function infJump(auto)
     local root = hum.RootPart
     if not root or root.Anchored then return end
 
-    if hum.FloorMaterial ~= Enum.Material.Air then
+    local grounded = hum.FloorMaterial ~= Enum.Material.Air
+    if grounded then
         S.airJumps = 0
     else
         if CONFIG.jumpLimit >= 0 and S.airJumps >= CONFIG.jumpLimit then return end
@@ -842,7 +1710,7 @@ track(UIS.JumpRequest:Connect(function() pcall(infJump) end))
 
 track(RunS.Stepped:Connect(function()
     if not CONFIG.infJump then return end
-    local char = LP.Character
+    local char = LP.Character or myChar()
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     if not hum then return end
     if hum.FloorMaterial ~= Enum.Material.Air then
@@ -850,6 +1718,82 @@ track(RunS.Stepped:Connect(function()
         if CONFIG.jumpLimit == 0 and holdingJump() then pcall(infJump, true) end
     end
 end))
+
+-- ============================== jump boost ==============================
+
+local function jumpHum()
+    local char = LP.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if not hum or hum.Health <= 0 then return nil end
+    return hum
+end
+
+local function jumpTarget()
+    if S.jumpBasePower == nil then return nil end
+    if S.jumpBaseUse then return S.jumpBasePower * S.jumpMul end
+    return S.jumpBaseHeight * S.jumpMul
+end
+
+local function applyJumpBoost(on)
+    if on then
+        local hum = jumpHum()
+        if not hum then return end
+        if S.jumpBaseHum ~= hum or S.jumpBasePower == nil then
+            S.jumpBaseHum = hum
+            S.jumpBaseUse = hum.UseJumpPower
+            S.jumpBasePower = hum.JumpPower
+            S.jumpBaseHeight = hum.JumpHeight
+        end
+        S.jumpWrite = true
+        if hum.UseJumpPower then
+            pcall(function() hum.JumpPower = S.jumpBasePower * S.jumpMul end)
+        else
+            pcall(function() hum.JumpHeight = S.jumpBaseHeight * S.jumpMul end)
+        end
+        S.jumpWrite = false
+        S.jumpBoost = true
+        return
+    end
+
+    local hum = S.jumpBaseHum
+    if hum and hum.Parent then
+        S.jumpWrite = true
+        pcall(function()
+            if S.jumpBasePower ~= nil then hum.JumpPower = S.jumpBasePower end
+            if S.jumpBaseHeight ~= nil then hum.JumpHeight = S.jumpBaseHeight end
+        end)
+        S.jumpWrite = false
+    end
+    S.jumpBaseHum = nil
+    S.jumpBasePower = nil
+    S.jumpBaseHeight = nil
+    S.jumpBaseUse = nil
+    S.jumpBoost = false
+end
+
+local function jumpStep()
+    if not S.jumpBoost then return end
+    local hum = jumpHum()
+    if not hum then return end
+    if S.jumpBaseHum ~= hum or S.jumpBasePower == nil then
+        pcall(applyJumpBoost, true)
+        return
+    end
+    if S.jumpWrite then return end
+    local want = jumpTarget()
+    if not want then return end
+    local cur
+    if hum.UseJumpPower then cur = hum.JumpPower else cur = hum.JumpHeight end
+    if math.abs(cur - want) > 0.05 then
+        S.jumpWrite = true
+        if hum.UseJumpPower then
+            pcall(function() hum.JumpPower = want end)
+        else
+            pcall(function() hum.JumpHeight = want end)
+        end
+        S.jumpWrite = false
+    end
+end
 
 -- ============================== небо ==============================
 
@@ -986,18 +1930,18 @@ local SMOKE = "rbxasset://textures/particles/smoke_main.dds"
 local FIRE  = "rbxasset://textures/particles/fire_main.dds"
 
 local LAND_STYLES = {
-    hearts   = { tex = "rbxassetid://5154579797", a = Color3.fromRGB(255, 90, 160), b = Color3.fromRGB(255, 200, 225), s1 = 1.0, s2 = 0.35, sp = 13, up = 5,  life = 1.1, light = 0.6 },
-    stars    = { tex = SPARK, a = Color3.fromRGB(255, 245, 160), b = Color3.fromRGB(255, 190, 70),  s1 = 0.9, s2 = 0.2,  sp = 17, up = 3,  life = 0.85, light = 1 },
-    sparks   = { tex = SPARK, a = ACCENT2, b = ACCENT, s1 = 0.55, s2 = 0.1, sp = 22, up = 2,  life = 0.6,  light = 1 },
-    smoke    = { tex = SMOKE, a = Color3.fromRGB(220, 220, 228), b = Color3.fromRGB(130, 130, 140), s1 = 1.2, s2 = 2.6, sp = 8,  up = 4,  life = 1.4,  light = 0 },
-    fire     = { tex = FIRE,  a = Color3.fromRGB(255, 200, 90), b = Color3.fromRGB(255, 70, 30),   s1 = 1.0, s2 = 0.15, sp = 15, up = 9,  life = 0.8,  light = 1 },
-    snow     = { tex = SPARK, a = Color3.fromRGB(255, 255, 255), b = Color3.fromRGB(190, 220, 255), s1 = 0.5, s2 = 0.2, sp = 10, up = 3,  life = 1.6,  light = 0.4 },
-    confetti = { tex = SPARK, a = PINK, b = ACCENT, s1 = 0.5, s2 = 0.15, sp = 20, up = 6,  life = 1.2, light = 0.8 },
-    bubbles  = { tex = SMOKE, a = Color3.fromRGB(140, 205, 255), b = Color3.fromRGB(210, 240, 255), s1 = 0.5, s2 = 1.0, sp = 9, up = 7, life = 1.5, light = 0.5 },
-    leaves   = { tex = SPARK, a = Color3.fromRGB(120, 200, 110), b = Color3.fromRGB(220, 190, 90), s1 = 0.65, s2 = 0.25, sp = 11, up = 3, life = 1.5, light = 0.3 },
-    glitch   = { tex = SPARK, a = Color3.fromRGB(120, 255, 220), b = Color3.fromRGB(200, 90, 255), s1 = 0.45, s2 = 0.08, sp = 25, up = 1, life = 0.45, light = 1 },
-    blood    = { tex = FIRE,  a = Color3.fromRGB(200, 25, 30), b = Color3.fromRGB(80, 5, 10),    s1 = 0.7, s2 = 0.15, sp = 16, up = 2,  life = 0.8,  light = 0.5 },
-    gold     = { tex = SPARK, a = Color3.fromRGB(255, 230, 130), b = Color3.fromRGB(205, 145, 35), s1 = 0.65, s2 = 0.15, sp = 18, up = 4, life = 0.95, light = 1 },
+    hearts   = { tex = "rbxassetid://5154579797", a = Color3.fromRGB(255, 105, 170), b = Color3.fromRGB(255, 210, 230), s1 = 1.0, s2 = 0.3,  sp = NumberRange.new(7, 14),  life = NumberRange.new(0.8, 1.3),  grav = -12, light = 0.5 },
+    stars    = { tex = SPARK, a = Color3.fromRGB(255, 245, 170), b = Color3.fromRGB(255, 200, 80),  s1 = 0.85, s2 = 0.2, sp = NumberRange.new(9, 17),  life = NumberRange.new(0.5, 0.9),  grav = -18, light = 0.9 },
+    sparks   = { tex = SPARK, a = ACCENT2, b = ACCENT, s1 = 0.6, s2 = 0.15, sp = NumberRange.new(11, 21), life = NumberRange.new(0.35, 0.7), grav = -22, light = 1 },
+    smoke    = { tex = SMOKE, a = Color3.fromRGB(215, 215, 222), b = Color3.fromRGB(140, 140, 150), s1 = 1.3, s2 = 2.4, sp = NumberRange.new(3, 7),   life = NumberRange.new(0.9, 1.6),  grav = 3,   light = 0 },
+    fire     = { tex = FIRE,  a = Color3.fromRGB(255, 195, 90), b = Color3.fromRGB(255, 80, 35),  s1 = 1.0, s2 = 0.2, sp = NumberRange.new(6, 13),  life = NumberRange.new(0.45, 0.9), grav = 16,  light = 1 },
+    snow     = { tex = SPARK, a = Color3.fromRGB(255, 255, 255), b = Color3.fromRGB(195, 225, 255), s1 = 0.5, s2 = 0.22, sp = NumberRange.new(4, 9),  life = NumberRange.new(1.1, 1.9),  grav = -5,  light = 0.3 },
+    confetti = { tex = SPARK, a = PINK, b = ACCENT, s1 = 0.55, s2 = 0.2, sp = NumberRange.new(12, 20), life = NumberRange.new(0.8, 1.4), grav = -16, light = 0.7 },
+    bubbles  = { tex = SMOKE, a = Color3.fromRGB(140, 205, 255), b = Color3.fromRGB(210, 240, 255), s1 = 0.5, s2 = 0.9, sp = NumberRange.new(4, 9), life = NumberRange.new(1.0, 1.7), grav = 6, light = 0.4 },
+    leaves   = { tex = SPARK, a = Color3.fromRGB(120, 200, 110), b = Color3.fromRGB(220, 190, 90), s1 = 0.7, s2 = 0.3, sp = NumberRange.new(5, 10), life = NumberRange.new(1.0, 1.8), grav = -7, light = 0.2 },
+    glitch   = { tex = SPARK, a = Color3.fromRGB(120, 255, 220), b = Color3.fromRGB(200, 90, 255), s1 = 0.5, s2 = 0.1, sp = NumberRange.new(14, 24), life = NumberRange.new(0.25, 0.55), grav = 0, light = 1 },
+    blood    = { tex = FIRE,  a = Color3.fromRGB(190, 20, 25), b = Color3.fromRGB(90, 5, 10), s1 = 0.75, s2 = 0.2, sp = NumberRange.new(8, 15), life = NumberRange.new(0.5, 0.95), grav = -20, light = 0.4 },
+    gold     = { tex = SPARK, a = Color3.fromRGB(255, 225, 120), b = Color3.fromRGB(210, 150, 40), s1 = 0.7, s2 = 0.18, sp = NumberRange.new(10, 18), life = NumberRange.new(0.6, 1.0), grav = -14, light = 1 },
 }
 
 local LAND_LIST = {
@@ -1029,44 +1973,10 @@ local function pickLand()
     return k
 end
 
-local function makeEmitter(att, st, isGround)
-    local pe = Instance.new("ParticleEmitter")
-    pe.Texture = st.tex
-    pe.Color = ColorSequence.new({
-        ColorSequenceKeypoint.new(0, st.a),
-        ColorSequenceKeypoint.new(0.7, st.b),
-        ColorSequenceKeypoint.new(1, st.b),
-    })
-    pe.Size = NumberSequence.new({
-        NumberSequenceKeypoint.new(0, st.s1),
-        NumberSequenceKeypoint.new(0.55, st.s1 * 0.9),
-        NumberSequenceKeypoint.new(1, st.s2),
-    })
-    pe.Transparency = NumberSequence.new({
-        NumberSequenceKeypoint.new(0, 0),
-        NumberSequenceKeypoint.new(0.75, 0.35),
-        NumberSequenceKeypoint.new(1, 1),
-    })
-    pe.Speed = NumberRange.new(st.sp * (isGround and 1 or 0.55), st.sp * (isGround and 1.3 or 0.85))
-    pe.Lifetime = NumberRange.new(st.life * 0.7, st.life * 1.2)
-    pe.SpreadAngle = isGround and Vector2.new(12, 90) or Vector2.new(28, 28)
-    pe.Acceleration = Vector3.new(0, st.up, 0)
-    pe.Drag = isGround and 3.4 or 1.6
-    pe.Rotation = NumberRange.new(0, 360)
-    pe.RotSpeed = NumberRange.new(-200, 200)
-    pe.LightEmission = st.light
-    pe.LightInfluence = 0.4
-    pe.Rate = 0
-    pe.Enabled = true
-    pe:SetAttribute("SleepGrade", true)
-    pe.Parent = att
-    return pe
-end
-
 local function landBurst(pos)
-    local st = LAND_STYLES[pickLand()]
+    local key = pickLand()
+    local st = LAND_STYLES[key]
     if not st then return end
-
     local holder = Instance.new("Part")
     holder.Name = "SleepLandFx"
     holder.Anchored = true
@@ -1076,32 +1986,44 @@ local function landBurst(pos)
     holder.CastShadow = false
     holder.Transparency = 1
     holder.Size = Vector3.new(0.2, 0.2, 0.2)
-    holder.CFrame = CFrame.new(pos + Vector3.new(0, 0.15, 0))
+    holder.CFrame = CFrame.new(pos + Vector3.new(0, 0.25, 0))
     holder:SetAttribute("SleepGrade", true)
     holder.Parent = WS
 
     local att = Instance.new("Attachment")
     att.Parent = holder
 
-    local count = math.max(2, math.floor((S.landCount or 14) * 0.75))
-    makeEmitter(att, st, true):Emit(count)
-    makeEmitter(att, st, false):Emit(math.max(1, math.floor(count * 0.5)))
+    local pe = Instance.new("ParticleEmitter")
+    pe.Texture = st.tex
+    pe.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, st.a),
+        ColorSequenceKeypoint.new(1, st.b),
+    })
+    pe.Size = NumberSequence.new({
+        NumberSequenceKeypoint.new(0, st.s1),
+        NumberSequenceKeypoint.new(0.6, st.s1 * 0.85),
+        NumberSequenceKeypoint.new(1, st.s2),
+    })
+    pe.Transparency = NumberSequence.new({
+        NumberSequenceKeypoint.new(0, 0.05),
+        NumberSequenceKeypoint.new(0.7, 0.3),
+        NumberSequenceKeypoint.new(1, 1),
+    })
+    pe.Speed = st.sp
+    pe.Lifetime = st.life
+    pe.SpreadAngle = Vector2.new(55, 55)
+    pe.Acceleration = Vector3.new(0, st.grav, 0)
+    pe.Drag = 2.2
+    pe.Rotation = NumberRange.new(0, 360)
+    pe.RotSpeed = NumberRange.new(-160, 160)
+    pe.LightEmission = st.light
+    pe.Rate = 0
+    pe.Enabled = true
+    pe:SetAttribute("SleepGrade", true)
+    pe.Parent = att
 
-    local light = Instance.new("PointLight")
-    light.Color = st.a
-    light.Brightness = 2.4
-    light.Range = 10
-    light.Shadows = false
-    light.Parent = holder
-    task.spawn(function()
-        local t0 = os.clock()
-        while os.clock() - t0 < 0.45 do
-            light.Brightness = 2.4 * (1 - (os.clock() - t0) / 0.45)
-            RunS.RenderStepped:Wait()
-        end
-    end)
-
-    task.delay(2.8, function() pcall(function() holder:Destroy() end) end)
+    pe:Emit(math.max(1, math.floor(S.landCount or 14)))
+    task.delay(2.6, function() pcall(function() holder:Destroy() end) end)
 end
 
 -- ============================== круги при приземлении ==============================
@@ -1418,17 +2340,20 @@ local function applyTrail(on)
     if not root then return end
 
     local a0 = Instance.new("Attachment")
+    a0.Name = "SleepTrailA0"
     a0.Position = Vector3.new(0, 0.75, 0.15)
     a0.Parent = root
     local a1 = Instance.new("Attachment")
+    a1.Name = "SleepTrailA1"
     a1.Position = Vector3.new(0, -0.75, 0.15)
     a1.Parent = root
     S.trailAtt = { a0, a1 }
 
     local t = Instance.new("Trail")
+    t.Name = "SleepTrail"
     t.Attachment0 = a0
     t.Attachment1 = a1
-    t.Texture = SPARK
+    t.Texture = "rbxasset://textures/particles/sparkles_main.dds"
     t.TextureMode = Enum.TextureMode.Stretch
     t.FaceCamera = true
     t.LightEmission = 0.8
@@ -1445,11 +2370,14 @@ local function applyTrail(on)
 end
 
 track(RunS.RenderStepped:Connect(function()
-    if not S.trailOn or S.trailMode ~= "rainbow" then return end
-    paintTrail()
+    if not S.trailOn then return end
+    if S.trailMode ~= "rainbow" then return end
+    if not S.trail or not S.trail.Parent then return end
+    S.trailRainbow = S.trailRainbow + 1
+    if S.trailRainbow % 3 == 0 then pcall(paintTrail) end
 end))
 
--- ============================== украшения над головой ==============================
+-- ============================== кольца и шапки над головой ==============================
 
 local HEAD_LIST = {
     { t = "Выкл",      k = "off" },
@@ -1463,7 +2391,7 @@ local HEAD_LIST = {
     { t = "Пустота",   k = "void" },
 }
 
-local HEAD = { mode = "off", folder = nil, parts = {}, spin = 0 }
+local HEAD = { mode = "off", folder = nil, parts = {}, spin = 0, conn = nil }
 
 local function headClear()
     if HEAD.folder then pcall(function() HEAD.folder:Destroy() end) end
@@ -1517,19 +2445,19 @@ local function headBuild(mode)
             headPart(Vector3.new(0.15 * k, 0.07 * k, 0.42 * k), col)
         end
         if mode == "double" then
-            for _ = 0, 18 do
+            for i = 0, 18 do
                 headPart(Vector3.new(0.12 * k, 0.07 * k, 0.3 * k), ACCENT2)
             end
         end
     elseif mode == "halo" then
-        for _ = 0, 30 do
+        for i = 0, 30 do
             headPart(Vector3.new(0.14 * k, 0.07 * k, 0.36 * k), Color3.fromRGB(255, 225, 120))
         end
     elseif mode == "crown" then
-        for _ = 0, 18 do
+        for i = 0, 18 do
             headPart(Vector3.new(0.16 * k, 0.1 * k, 0.3 * k), Color3.fromRGB(255, 200, 70))
         end
-        for _ = 0, 5 do
+        for i = 0, 5 do
             local s = headPart(Vector3.new(0.16 * k, 0.5 * k, 0.16 * k), Color3.fromRGB(255, 240, 160), Enum.MeshType.Sphere)
             s:SetAttribute("Spike", true)
         end
@@ -1538,7 +2466,7 @@ local function headBuild(mode)
             headPart(Vector3.new(0.22 * k, 0.22 * k, 0.22 * k), Color3.fromHSV(i / 7, 0.8, 1), Enum.MeshType.Sphere)
         end
     elseif mode == "spikes" then
-        for _ = 0, 9 do
+        for i = 0, 9 do
             headPart(Vector3.new(0.16 * k, 0.52 * k, 0.16 * k), ACCENT2, Enum.MeshType.Sphere)
         end
     end
@@ -1546,7 +2474,10 @@ end
 
 local function headStep(dt)
     if HEAD.mode == "off" then return end
-    if not HEAD.folder or not HEAD.folder.Parent then headBuild(HEAD.mode) end
+    if not HEAD.folder or not HEAD.folder.Parent then
+        local m = HEAD.mode
+        headBuild(m)
+    end
     local head = resolveHead()
     if not head then return end
 
@@ -1578,57 +2509,33 @@ local function headStep(dt)
     end
 end
 
-local headConn = nil
 local function setHead(mode)
     headBuild(mode)
-    if mode ~= "off" and not headConn then
-        headConn = RunS.RenderStepped:Connect(function(dt) pcall(headStep, dt) end)
-        track(headConn)
-    elseif mode == "off" and headConn then
-        pcall(function() headConn:Disconnect() end)
-        headConn = nil
+    if mode ~= "off" and not HEAD.conn then
+        HEAD.conn = RunS.RenderStepped:Connect(function(dt) pcall(headStep, dt) end)
+        track(HEAD.conn)
+    elseif mode == "off" and HEAD.conn then
+        pcall(function() HEAD.conn:Disconnect() end)
+        HEAD.conn = nil
     end
 end
 
--- ============================== свет в персонаже ==============================
-
-local function refreshLight()
-    if not S.lightOn then return end
-    local char = LP.Character
-    local root = char and char:FindFirstChild("HumanoidRootPart")
-    if not root then return end
-    local l = root:FindFirstChild("SleepCharLight")
-    if not l or not l:IsA("PointLight") then
-        if l then l:Destroy() end
-        l = Instance.new("PointLight")
-        l.Name = "SleepCharLight"
-        l:SetAttribute("SleepGrade", true)
-        l.Parent = root
-        S.lightObj = l
+task.spawn(function()
+    while true do
+        task.wait(0.5)
+        if HEAD.mode ~= "off" then
+            if not HEAD.folder or not HEAD.folder.Parent then
+                pcall(headBuild, HEAD.mode)
+            elseif #HEAD.parts == 0 then
+                pcall(headBuild, HEAD.mode)
+            end
+        end
     end
-    l.Color = S.lightColor
-    l.Brightness = S.lightBright
-    l.Range = S.lightRange
-    l.Shadows = false
-end
-
-local function setLight(on)
-    S.lightOn = on
-    if on then
-        refreshLight()
-    else
-        if S.lightObj then pcall(function() S.lightObj:Destroy() end) end
-        S.lightObj = nil
-        local char = LP.Character
-        local root = char and char:FindFirstChild("HumanoidRootPart")
-        local l = root and root:FindFirstChild("SleepCharLight")
-        if l then pcall(function() l:Destroy() end) end
-    end
-end
+end)
 
 -- ============================== питомец ==============================
 
-local DGS = 2.05
+local DGS = 1.6
 
 local DOG = {
     on = false, model = nil, folder = nil, parts = {},
@@ -1648,9 +2555,6 @@ local DC = {
     gold = Color3.fromRGB(240, 198, 80),
     pink = Color3.fromRGB(242, 142, 162),
 }
-
-local TAIL_LEN = { 0.11, 0.105, 0.095, 0.085, 0.07, 0.055 }
-local TAIL_W   = { 0.155, 0.15, 0.14, 0.125, 0.105, 0.085 }
 
 local function lerpAngle(a, b, t)
     local d = (b - a + math.pi) % (math.pi * 2) - math.pi
@@ -1705,9 +2609,9 @@ local function dogBuild()
     add("earR", Vector3.new(0.16, 0.24, 0.1), DC.furD, true)
     add("collar", Vector3.new(0.64, 0.12, 0.12), DC.collar)
     add("tag", Vector3.new(0.12, 0.12, 0.05), DC.gold)
-    for i = 1, 6 do
-        add("tail" .. i, Vector3.new(TAIL_W[i], TAIL_LEN[i], TAIL_W[i]), i > 4 and DC.furD or DC.fur)
-    end
+    add("tail1", Vector3.new(0.15, 0.26, 0.15), DC.fur)
+    add("tail2", Vector3.new(0.13, 0.22, 0.13), DC.fur)
+    add("tail3", Vector3.new(0.11, 0.17, 0.11), DC.furD)
     for _, s in ipairs({ "L", "R" }) do
         add("legF" .. s, Vector3.new(0.16, 0.48, 0.16), DC.fur)
         add("pawF" .. s, Vector3.new(0.18, 0.1, 0.22), DC.furD)
@@ -1773,20 +2677,11 @@ local function dogPose()
         put("tongue", head * CFrame.new(0, -0.2 * DGS - tongueOut * 0.04, 0.34 * DGS + tongueOut * 0.07) * CFrame.Angles(0.4 * tongueOut, 0, 0))
     end
 
-    -- хвост: цепочка суставов с затухающей волной
-    local wagSpeed = 5 + gait * 8 + hop * 6 + roll * 2
-    local wagAmp = 0.14 + gait * 0.22 + hop * 0.26
-    local wagPhase = os.clock() * wagSpeed
-    local joint = body * CFrame.new(0, 0.15 * DGS, -0.47 * DGS) * CFrame.Angles(0.85 + lie * 0.25 - sit * 0.2, 0, 0)
-    for i = 1, 6 do
-        local wave = math.sin(wagPhase - i * 0.65) * wagAmp * (0.35 + i * 0.16)
-        joint = joint * CFrame.Angles(-0.13 + lie * 0.03, wave, 0)
-        local p = DOG.parts["tail" .. i]
-        if p then
-            p.CFrame = joint * CFrame.new(0, -TAIL_LEN[i] * DGS * 0.5, 0)
-        end
-        joint = joint * CFrame.new(0, -TAIL_LEN[i] * DGS, 0)
-    end
+    local wag = math.sin(os.clock() * (5 + gait * 9 + hop * 6)) * (0.32 + gait * 0.4)
+    local t0 = body * CFrame.new(0, 0.14 * DGS, -0.47 * DGS) * CFrame.Angles(-1.0, wag, 0)
+    put("tail1", t0 * CFrame.new(0, 0.12 * DGS, 0))
+    put("tail2", t0 * CFrame.new(0, 0.26 * DGS, 0) * CFrame.Angles(wag * 0.4, 0, 0))
+    put("tail3", t0 * CFrame.new(0, 0.38 * DGS, 0) * CFrame.Angles(wag * 0.7, 0, 0))
 
     local function leg(side, front, ang, extra)
         local z = front and 0.32 * DGS or -0.32 * DGS
@@ -1864,14 +2759,14 @@ local function dogStep(dt)
     if idle then
         DOG.orbit = DOG.orbit + dt * (1.0 + DOG.spinBoost)
         local a = DOG.orbit
-        target = ppos + Vector3.new(math.cos(a), 0, math.sin(a)) * 2.7
+        target = ppos + Vector3.new(math.cos(a), 0, math.sin(a)) * 2.5
         local tan = Vector3.new(-math.sin(a), 0, math.cos(a))
         DOG.facing = lerpAngle(DOG.facing, math.atan2(tan.X, tan.Z), math.clamp(dt * 7, 0, 1))
     else
         local look = root.CFrame.LookVector
         local flatLook = Vector3.new(look.X, 0, look.Z)
         if flatLook.Magnitude < 0.05 then flatLook = Vector3.new(0, 0, 1) end
-        target = ppos - flatLook.Unit * 3.4
+        target = ppos - flatLook.Unit * 3.2
     end
 
     local delta = target - DOG.pos
@@ -1884,7 +2779,12 @@ local function dogStep(dt)
         DOG.gait = 0
     elseif dist > 0.4 then
         local dir = flat.Unit
-        local spd = idle and 4.6 or math.clamp(10 + dist * 3.6, 13, 64)
+        local spd
+        if idle then
+            spd = 4.4
+        else
+            spd = math.clamp(9 + dist * 3.4, 12, 62)
+        end
         DOG.pos = DOG.pos + dir * math.min(dist, spd * dt)
         if not idle then
             DOG.facing = lerpAngle(DOG.facing, math.atan2(dir.X, dir.Z), math.clamp(dt * 10, 0, 1))
@@ -1894,6 +2794,7 @@ local function dogStep(dt)
     DOG.gait = DOG.gait + ((dist > 0.4 and 1 or 0) - DOG.gait) * math.clamp(dt * 6, 0, 1)
     DOG.phase = DOG.phase + dt * (4 + DOG.gait * 7)
 
+    -- AFK-действия
     if idle then
         DOG.nextAction = DOG.nextAction - dt
         if DOG.actionT > 0 then
@@ -1980,8 +2881,19 @@ local function isLiteFx(d)
     return d:IsA("Light") or d:IsA("Highlight")
 end
 
+local function isAccFx(d)
+    local p = d.Parent
+    local depth = 0
+    while p and depth < 4 do
+        if p:GetAttribute(S.accAttr) then return true end
+        p = p.Parent
+        depth = depth + 1
+    end
+    return false
+end
+
 local function isOurFx(d)
-    return d:GetAttribute("SleepGrade") == true
+    return isAccFx(d) or d:GetAttribute("SleepGrade") == true
 end
 
 local function capture()
@@ -1998,10 +2910,16 @@ local function capture()
         S.orig.refl = t.WaterReflectance
         S.orig.deco = t.Decoration
     end
+    local at = Lighting:FindFirstChildOfClass("Atmosphere")
+    if at then
+        S.orig.atmDensity = at.Density
+        S.orig.atmHaze = at.Haze
+    end
 end
 
 local function killFx(d)
-    if isOurFx(d) or not d.Enabled then return end
+    if isOurFx(d) then return end
+    if not d.Enabled then return end
     d.Enabled = false
     table.insert(S.killedFx, d)
 end
@@ -2101,7 +3019,7 @@ local KEEP_MAT = {
 }
 
 local function flatPart(d)
-    if not d:IsA("BasePart") or isOurFx(d) then return end
+    if not d:IsA("BasePart") then return end
     if d.CastShadow then
         d.CastShadow = false
         table.insert(S.killedShadow, d)
@@ -2234,6 +3152,18 @@ end
 
 -- ============================== цветокоррекция ==============================
 
+local function applyGrade()
+    local cc = S.gradeFx
+    if not cc or not cc.Parent then return end
+    local g = S.gamma
+    local b = S.bright + (g - 1) * 0.30
+    local c = S.contrast - (g - 1) * 0.20
+    pcall(function()
+        cc.Brightness = math.clamp(b, -1, 1)
+        cc.Contrast = math.clamp(c, -1, 1)
+    end)
+end
+
 local function ensureGrade()
     if S.gradeFx and S.gradeFx.Parent then return end
     local cc = Instance.new("ColorCorrectionEffect")
@@ -2241,6 +3171,7 @@ local function ensureGrade()
     cc:SetAttribute("SleepGrade", true)
     cc.Parent = Lighting
     S.gradeFx = cc
+    applyGrade()
 end
 
 track(WS.DescendantAdded:Connect(function(d)
@@ -2260,7 +3191,7 @@ track(WS.DescendantAdded:Connect(function(d)
     if S.partsOff and isEmitter(d) and not isOurFx(d) then pcall(killFx, d) end
 end))
 
-track(Lighting.ChildAdded:Connect(function(d))
+track(Lighting.ChildAdded:Connect(function(d)
     if not S.boost then return end
     if S.fxOff and d:IsA("PostEffect") and not isOurFx(d) then pcall(killFx, d) end
 end))
@@ -2315,6 +3246,21 @@ local function enforce()
 
     if n > 0 then pcall(cleanupParts, list) end
 
+    if S.accCurrent ~= 0 then
+        if S.accState == "ready" then
+            if not hasAcc() and os.clock() - S.accMountAt > 0.4 then
+                S.accMountAt = os.clock()
+                pcall(mountAcc)
+            end
+        elseif S.accState == "idle" and not S.accTemplate then
+            loadAccAsync(S.accCurrent)
+        elseif S.accState == "failed" and os.clock() - S.accFailAt > 3 then
+            loadAccAsync(S.accCurrent)
+        end
+    end
+
+    if S.jumpBoost then pcall(jumpStep) end
+
     pcall(applyFov)
     if S.skyMode ~= "off" then pcall(syncSky) end
 end
@@ -2351,10 +3297,28 @@ local function watchChar(char)
     S.cmTries[char] = nil
     S.charMode[char] = nil
     S.airJumps = 0
+    S.accMountAt = 0
+    S.accState = S.accTemplate and "ready" or "idle"
+    S.accHead = nil
+    S.accHeadAt = 0
+    S.idleT = 0
+    S.camS = nil
 
     enforce()
     for _, d in ipairs({ 0.2, 0.5, 0.9, 1.4, 2.2, 3.2 }) do
         task.delay(d, enforce)
+    end
+
+    if S.speedOn then
+        task.delay(0.3, function()
+            if S.speedOn then pcall(applySpeed, true) end
+        end)
+    end
+
+    if S.jumpBoost then
+        task.delay(0.35, function()
+            if S.jumpBoost then pcall(applyJumpBoost, true) end
+        end)
     end
 
     if S.trailOn then
@@ -2363,22 +3327,21 @@ local function watchChar(char)
         end)
     end
 
-    if S.lightOn then
-        task.delay(0.4, function()
-            if S.lightOn then pcall(refreshLight) end
+    if S.accCurrent ~= 0 and not S.accTemplate then
+        task.delay(0.5, function()
+            if S.accCurrent ~= 0 and not S.accTemplate and S.accState ~= "loading" then
+                loadAccAsync(S.accCurrent)
+            end
         end)
     end
 
     track(char.DescendantAdded:Connect(function(d)
-        if d:IsA("BasePart") then
-            hookPart(d)
-            if CONFIG.noclip then
-                noclipSaved[d] = true
-                pcall(function() d.CanCollide = false end)
+        if d:IsA("BasePart") or d:IsA("Accessory") or d:IsA("Hat") or d:IsA("Decal") or d:IsA("CharacterMesh") then
+            if d:IsA("BasePart") then
+                hookPart(d)
+                if CONFIG.noclip then pcall(noclipOne, d, true) end
+                if S.boost then pcall(flatPart, d) end
             end
-            if S.boost then pcall(flatPart, d) end
-            task.defer(enforce)
-        elseif d:IsA("Accessory") or d:IsA("Hat") or d:IsA("CharacterMesh") then
             task.defer(enforce)
         end
     end))
@@ -2393,14 +3356,25 @@ local function watchChar(char)
     end))
 
     track(char.ChildRemoved:Connect(function(d)
-        if d.Name:match("^SleepKorblox") then task.defer(enforce) end
+        if d.Name:match("^SleepKorblox") then
+            task.defer(enforce)
+        end
     end))
 
     track(char.AncestryChanged:Connect(function() task.defer(enforce) end))
 
     local hum = char:FindFirstChildOfClass("Humanoid")
     if hum then
+        track(hum.ChildAdded:Connect(function() task.defer(enforce) end))
         track(hum:GetPropertyChangedSignal("RigType"):Connect(function() task.defer(enforce) end))
+        track(hum:GetPropertyChangedSignal("Health"):Connect(function()
+            if not S.godHealth or S.healthGuard then return end
+            if hum.Health < hum.MaxHealth then
+                S.healthGuard = true
+                pcall(function() hum.Health = hum.MaxHealth end)
+                S.healthGuard = false
+            end
+        end))
         track(hum.StateChanged:Connect(function(_, new)
             if new ~= Enum.HumanoidStateType.Landed then return end
             local root = hum.RootPart
@@ -2433,10 +3407,8 @@ task.spawn(function()
             S.lastChar = LP.Character
             watchChar(LP.Character)
         end
-        if S.lightOn and (not S.lightObj or not S.lightObj.Parent) then pcall(refreshLight) end
-        if HEAD.mode ~= "off" and (not HEAD.folder or not HEAD.folder.Parent) then pcall(headBuild, HEAD.mode) end
     end
-end))
+end)
 
 track(WS.ChildAdded:Connect(function(m)
     if not m:IsA("Model") then return end
@@ -3455,6 +4427,15 @@ local function build()
         S.fovTarget = math.clamp(v, 40, 120)
         applyFov()
     end, 1)
+    row("Плавность камеры", S.camSmoothOn, function(v)
+        S.camSmoothOn = v
+        S.camS = nil
+        if v then status("плавность включена") else status("плавность выключена") end
+    end)
+    S.visSmooth = slider("Сила плавности", 0, 1, S.camSmooth, function(v)
+        S.camSmooth = v
+        if not S.camSmoothOn and v > 0 then S.camSmoothOn = true end
+    end, 0.05, function(v) return string.format("%.2f", v) end)
     section("ТРЕТЬЕ ЛИЦО")
     S.setThird = row("Третье лицо (X)", S.thirdPerson, function(v)
         applyThirdPerson(v)
@@ -3489,36 +4470,6 @@ local function build()
 
     -- Визуалы
     S.panel = S.pages.vis
-    section("СВЕТ В ПЕРСОНАЖЕ")
-    row("Свет", S.lightOn, function(v)
-        setLight(v)
-        if v then status("свет включён") else status("свет выключен") end
-    end)
-    S.visLightB = slider("Яркость", 0.5, 8, S.lightBright, function(v)
-        S.lightBright = v
-        if S.lightOn then pcall(refreshLight) end
-    end, 0.1, function(v) return string.format("%.1f", v) end)
-    S.visLightR = slider("Радиус", 4, 60, S.lightRange, function(v)
-        S.lightRange = v
-        if S.lightOn then pcall(refreshLight) end
-    end, 1)
-    local lightBox = chipGrid(1, 4)
-    local LIGHT_COLORS = {
-        { t = "Тёплый", c = Color3.fromRGB(255, 220, 160) },
-        { t = "Белый",  c = Color3.fromRGB(240, 245, 255) },
-        { t = "Неон",   c = ACCENT },
-        { t = "Кровь",  c = Color3.fromRGB(255, 60, 60) },
-    }
-    for _, lc in ipairs(LIGHT_COLORS) do
-        local col = lc.c
-        chip(lightBox, lc.t, function()
-            S.lightColor = col
-            if not S.lightOn then setLight(true) end
-            pcall(refreshLight)
-            status("свет: " .. string.lower(lc.t))
-        end)
-    end
-
     section("ЧАСТИЦЫ ПРИЗЕМЛЕНИЯ")
     local landBox = chipGrid(7, 2)
     for _, lt in ipairs(LAND_LIST) do
@@ -3694,8 +4645,13 @@ local function build()
 
     S.gui.Destroying:Connect(function()
         pcall(function() RunS:UnbindFromRenderStep("SleepEnforce") end)
+        pcall(function() RunS:UnbindFromRenderStep("SleepSpeed") end)
+        pcall(function() RunS:UnbindFromRenderStep("SleepDash") end)
         pcall(function() RunS:UnbindFromRenderStep("SleepSlide") end)
         pcall(function() RunS:UnbindFromRenderStep("SleepCap") end)
+        pcall(function() RunS:UnbindFromRenderStep("SleepCamSmooth") end)
+        pcall(function() CAS:UnbindAction("SleepDash") end)
+        if S.jumpBoost then pcall(applyJumpBoost, false) end
         if S.mouseSaved then
             local m = S.mouseSaved
             S.mouseSaved = nil
@@ -3705,7 +4661,6 @@ local function build()
         pcall(restoreNoclip)
         pcall(clearTrail)
         pcall(headClear)
-        pcall(setLight, false)
         pcall(setDog, false)
         pcall(saveNow)
         if S.gradeFx then pcall(function() S.gradeFx:Destroy() end) end
@@ -3729,15 +4684,77 @@ end
 
 task.spawn(hudLoop)
 
+task.spawn(function()
+    while true do
+        task.wait(0.5)
+        if not S.accInfo then continue end
+        if not hasAcc() then
+            S.accInfo.Text = "шляпа: не надета · " .. tostring(S.accLast)
+            S.accInfo.TextColor3 = SUB
+            continue
+        end
+        local h = S.accHandle
+        local head = S.accHead
+        if not h or not h.Parent or not head or not head.Parent then
+            S.accInfo.Text = "шляпа: потеряна, перевешиваю"
+            S.accInfo.TextColor3 = WARN
+            continue
+        end
+        local d = (h.Position - head.Position).Magnitude
+        S.accInfo.Text = string.format("%s · %s · %.1f", tostring(S.accMode), head.Name, d)
+        if d < 2 then
+            S.accInfo.TextColor3 = OKC
+        elseif d > 8 then
+            S.accInfo.TextColor3 = BAD
+        else
+            S.accInfo.TextColor3 = WARN
+        end
+    end
+end)
+
 -- ============================== применение сохранения ==============================
 
 local function applyCfg()
     local c = S.cfg
     if not c then return end
 
+    if S.visOffset and type(c.accOffset) == "number" then
+        S.accOffsetY = c.accOffset
+        S.visOffset(c.accOffset)
+    end
+    if S.visAlpha and type(c.accAlpha) == "number" then
+        S.accAlpha = c.accAlpha
+        S.visAlpha(c.accAlpha)
+    end
+    if type(c.acc) == "number" and c.acc > 0 then pcall(setAcc, c.acc) end
+
+    if S.visSpeed and type(c.speedVal) == "number" then
+        S.speedVal = c.speedVal
+        S.visSpeed(c.speedVal)
+    end
+    if type(c.speedMode) == "string" then S.speedMode = c.speedMode end
+    if type(c.speedOn) == "boolean" and S.setSpeed then pcall(S.setSpeed, c.speedOn) end
+
+    if type(c.jumpMul) == "number" then
+        S.jumpMul = math.clamp(c.jumpMul, 1.2, 5)
+        if S.visJumpMul then S.visJumpMul(math.floor(S.jumpMul * 10 + 0.5)) end
+    end
     if S.visSlide and type(c.slideVy) == "number" then
         S.slideVy = math.clamp(c.slideVy, -6, 8)
         S.visSlide(S.slideVy)
+    end
+
+    if type(c.dashKey) == "string" then
+        local k = Enum.KeyCode[c.dashKey]
+        if k then S.dashKey = k end
+    end
+    if S.visDashDist and type(c.dashDist) == "number" then
+        S.dashDist = c.dashDist
+        S.visDashDist(c.dashDist)
+    end
+    if S.visDashCool and type(c.dashCool) == "number" then
+        S.dashCool = c.dashCool
+        S.visDashCool(c.dashCool)
     end
 
     if S.visJump and type(c.jumpLimit) == "number" then
@@ -3750,10 +4767,17 @@ local function applyCfg()
         pcall(applyFov)
     end
 
+    if type(c.camSmooth) == "number" and S.visSmooth then
+        S.camSmooth = c.camSmooth
+        S.visSmooth(c.camSmooth)
+    end
+    if type(c.camSmoothOn) == "boolean" then S.camSmoothOn = c.camSmoothOn end
+
     if type(c.headless) == "boolean" and S.setHeadless then pcall(S.setHeadless, c.headless) end
     if type(c.korblox) == "boolean" and S.setKorR then pcall(S.setKorR, c.korblox) end
     if type(c.force) == "boolean" and S.setForce then pcall(S.setForce, c.force) end
     if type(c.infJump) == "boolean" and S.setInf then pcall(S.setInf, c.infJump) end
+    if type(c.jumpBoost) == "boolean" and S.setJumpBoost then pcall(S.setJumpBoost, c.jumpBoost) end
     if type(c.slideOn) == "boolean" and S.setSlide then pcall(S.setSlide, c.slideOn) end
     if type(c.noclip) == "boolean" then
         CONFIG.noclip = c.noclip
@@ -3790,20 +4814,6 @@ local function applyCfg()
         S.headSize = c.headSize
         S.visHeadSize(c.headSize)
     end
-
-    if type(c.lightBright) == "number" and S.visLightB then
-        S.lightBright = c.lightBright
-        S.visLightB(c.lightBright)
-    end
-    if type(c.lightRange) == "number" and S.visLightR then
-        S.lightRange = c.lightRange
-        S.visLightR(c.lightRange)
-    end
-    if type(c.lightColor) == "table" and type(c.lightColor[1]) == "number" then
-        S.lightColor = Color3.fromRGB(c.lightColor[1], c.lightColor[2], c.lightColor[3])
-    end
-    if c.lightOn == true then pcall(setLight, true) end
-
     if c.dogOn == true then pcall(setDog, true) end
 
     if type(c.boost) == "boolean" and S.setBoost then
@@ -3840,6 +4850,7 @@ track(UIS.InputBegan:Connect(function(input)
         return
     end
     if UIS:GetFocusedTextBox() then return end
+    if S.dashCapturing then return end
     if k == Enum.KeyCode.X then
         if S.setThird then
             S.setThird(not S.thirdPerson)
