@@ -1,4 +1,5 @@
--- Sleepscript хуй
+-- Sleepscript
+
 print("[Sleep] старт")
 
 local function showFatal(msg)
@@ -127,9 +128,6 @@ local S = {
 
     gradeFx = nil, bright = 0, contrast = 0, gamma = 1,
 
-    fogOn = false, fogStart = 0, fogEnd = 600, fogColor = Color3.fromRGB(180, 180, 190), fogSaved = nil,
-    setFogRow = nil,
-
     landMode = "off", landCount = 14,
     circleMode = "off", circleSize = 1,
 
@@ -138,7 +136,11 @@ local S = {
 
     headMode = "off", headSize = 1,
 
-    dogOn = false, playerSit = false, idleT = 0,
+    vigOn = false, vigPower = 0.55, vigColor = Color3.fromRGB(0, 0, 0), vigFrame = nil, vigParts = {},
+
+    camSmooth = 0.4, camSmoothOn = true, camS = nil, camBound = false,
+
+    dogOn = false, idleT = 0,
 
     hudOn = false, hudFrame = nil, hudFps = nil, hudPing = nil, hudPos = nil,
 
@@ -155,7 +157,7 @@ local S = {
 
     visOffset = nil, visAlpha = nil, visSpeed = nil, visDashDist = nil, visDashCool = nil,
     visJump = nil, visFov = nil, visCap = nil, paintMode = nil,
-    visFogD = nil, visFogS = nil, visLandN = nil, visTrailW = nil, visTrailL = nil, visHeadSize = nil,
+    visLandN = nil, visTrailW = nil, visTrailL = nil, visHeadSize = nil, visVig = nil, visSmooth = nil,
 
     cfg = nil,
 
@@ -251,7 +253,6 @@ local function saveNow()
         dashCool = S.dashCool,
         sky = S.skyMode,
         boost = S.boost,
-        graphics = S.graphics,
         shadowsOff = S.shadowsOff,
         fxOff = S.fxOff,
         partsOff = S.partsOff,
@@ -262,20 +263,20 @@ local function saveNow()
         hudOn = S.hudOn,
         hudX = S.hudPos and S.hudPos.X or nil,
         hudY = S.hudPos and S.hudPos.Y or nil,
-        fogOn = S.fogOn,
-        fogStart = S.fogStart,
-        fogEnd = S.fogEnd,
-        fogColor = { S.fogColor.R, S.fogColor.G, S.fogColor.B },
         landMode = S.landMode,
         landCount = S.landCount,
         circleMode = S.circleMode,
-        circleSize = S.circleSize,
         trailOn = S.trailOn,
         trailMode = S.trailMode,
         trailWidth = S.trailWidth,
         trailLife = S.trailLife,
         headMode = S.headMode,
         headSize = S.headSize,
+        vigOn = S.vigOn,
+        vigPower = S.vigPower,
+        vigColor = { S.vigColor.R, S.vigColor.G, S.vigColor.B },
+        camSmooth = S.camSmooth,
+        camSmoothOn = S.camSmoothOn,
         dogOn = S.dogOn,
     }
     local ok, data = pcall(function() return game:GetService("HttpService"):JSONEncode(c) end)
@@ -514,6 +515,22 @@ local function headPartOf(char)
 
     if hum and hum.RootPart then return hum.RootPart end
     return char.PrimaryPart
+end
+
+local function resolveHead()
+    local char = LP.Character or myChar()
+    if char then
+        local h = headPartOf(char)
+        if h and h.Parent then return h end
+    end
+    local cam = WS.CurrentCamera
+    local subj = cam and cam.CameraSubject
+    if subj then
+        if subj:IsA("BasePart") then return subj end
+        local h = headPartOf(subj.Parent)
+        if h and h.Parent then return h end
+    end
+    return nil
 end
 
 -- ============================== аксессуары ==============================
@@ -1585,9 +1602,38 @@ end
 
 bindCam(WS.CurrentCamera)
 track(WS:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
+    S.camS = nil
     bindCam(WS.CurrentCamera)
     applyFov()
 end))
+
+-- ============================== плавность камеры ==============================
+
+local function camSmoothStep(dt)
+    if not S.camSmoothOn or S.camSmooth <= 0.01 then
+        S.camS = nil
+        return
+    end
+    local cam = WS.CurrentCamera
+    if not cam then return end
+    if cam.CameraType == Enum.CameraType.Scriptable then
+        S.camS = nil
+        return
+    end
+    local target = cam.CFrame
+    if not S.camS then
+        S.camS = target
+        return
+    end
+    local a = 1 - math.exp(-dt * (3 + S.camSmooth * 26))
+    S.camS = S.camS:Lerp(target, a)
+    cam.CFrame = S.camS
+end
+
+pcall(function()
+    RunS:BindToRenderStep("SleepCamSmooth", Enum.RenderPriority.Camera.Value + 1, camSmoothStep)
+    S.camBound = true
+end)
 
 -- ============================== третье лицо ==============================
 
@@ -1600,7 +1646,10 @@ local function applyThirdPerson(on)
             S.camMin = LP.CameraMinZoomDistance
             S.camMax = LP.CameraMaxZoomDistance
         end
-        pcall(function() LP.CameraMode = Enum.CameraMode.Classic end)
+        local cam = WS.CurrentCamera
+        if not cam or cam.CameraType ~= Enum.CameraType.Scriptable then
+            pcall(function() LP.CameraMode = Enum.CameraMode.Classic end)
+        end
         pcall(function()
             LP.CameraMinZoomDistance = THIRD_ZOOM
             if LP.CameraMaxZoomDistance < THIRD_ZOOM + 2 then
@@ -1849,11 +1898,9 @@ local function applySky(mode)
     Lighting.Ambient = S.skyAmbient
     Lighting.OutdoorAmbient = S.skyOutdoor
     Lighting.Brightness = S.skyBrightness
-    if not S.fogOn then
-        Lighting.FogColor = S.skyTint
-        Lighting.FogStart = 0
-        Lighting.FogEnd = S.skyFog
-    end
+    Lighting.FogColor = S.skyTint
+    Lighting.FogStart = 0
+    Lighting.FogEnd = S.skyFog
 end
 
 local function syncSky()
@@ -1866,7 +1913,6 @@ local function syncSky()
         end
         if S.ourSky.StarCount ~= S.skyStars then S.ourSky.StarCount = S.skyStars end
     end
-    if S.fogOn then return end
     if Lighting.FogEnd ~= S.skyFog then Lighting.FogEnd = S.skyFog end
     if Lighting.FogColor ~= S.skyTint then Lighting.FogColor = S.skyTint end
     if Lighting.Ambient ~= S.skyAmbient then Lighting.Ambient = S.skyAmbient end
@@ -1877,86 +1923,6 @@ track(Lighting.ChildAdded:Connect(function(d)
     if d:IsA("Sky") and d ~= S.ourSky then
         task.defer(function()
             if S.skyMode ~= "off" and d.Parent then pcall(function() d.Parent = nil end) end
-        end)
-    end
-end))
-
--- ============================== туман ==============================
-
-local function fogCapture()
-    if S.fogSaved then return end
-    local at = Lighting:FindFirstChildOfClass("Atmosphere")
-    S.fogSaved = {
-        start = Lighting.FogStart,
-        finish = Lighting.FogEnd,
-        color = Lighting.FogColor,
-        atm = at,
-        density = at and at.Density or nil,
-        haze = at and at.Haze or nil,
-    }
-end
-
-local function fogRestore()
-    local s = S.fogSaved
-    S.fogSaved = nil
-    if not s then return end
-    pcall(function()
-        Lighting.FogStart = s.start
-        Lighting.FogEnd = s.finish
-        Lighting.FogColor = s.color
-    end)
-    if s.atm and s.atm.Parent then
-        if s.density then pcall(function() s.atm.Density = s.density end) end
-        if s.haze then pcall(function() s.atm.Haze = s.haze end) end
-    end
-end
-
-local function fogStep()
-    if not S.fogOn then return end
-    local at = Lighting:FindFirstChildOfClass("Atmosphere")
-    if at then
-        if at.Density ~= 0 then at.Density = 0 end
-        if at.Haze ~= 0 then at.Haze = 0 end
-    end
-    local s = S.fogStart
-    local e = math.max(S.fogEnd, s + 8)
-    if Lighting.FogStart ~= s then Lighting.FogStart = s end
-    if Lighting.FogEnd ~= e then Lighting.FogEnd = e end
-    if Lighting.FogColor ~= S.fogColor then Lighting.FogColor = S.fogColor end
-end
-
-local fogBoundOk = pcall(function()
-    RunS:BindToRenderStep("SleepFog", Enum.RenderPriority.Last.Value - 8, fogStep)
-end)
-if not fogBoundOk then
-    track(RunS.RenderStepped:Connect(fogStep))
-end
-
-local function applyFog()
-    if not S.fogOn then
-        S.fogOn = true
-        if S.setFogRow then
-            S.setFogRow(true)
-            return
-        end
-    end
-    fogCapture()
-    fogStep()
-end
-
-local function setFogOff()
-    S.fogOn = false
-    fogRestore()
-end
-
-track(Lighting.ChildAdded:Connect(function(d)
-    if not S.fogOn then return end
-    if d:IsA("Atmosphere") then
-        task.defer(function()
-            if d.Parent and S.fogOn then
-                pcall(function() d.Density = 0 end)
-                pcall(function() d.Haze = 0 end)
-            end
         end)
     end
 end))
@@ -2095,43 +2061,44 @@ local function circleFx(pos, mode)
     local folder = Instance.new("Folder")
     folder.Name = "SleepCircle"
     folder.Parent = WS
-    local base = CFrame.new(pos + Vector3.new(0, 0.08, 0))
+    local base = CFrame.new(pos + Vector3.new(0, 0.06, 0))
     local parts = {}
-    local R = 3.4 * (S.circleSize or 1)
+    local R = 3.6 * (S.circleSize or 1)
 
-    local function seg(cf, size, color)
+    local function seg(cf, size, color, glow, alpha)
         local p = Instance.new("Part")
         p.Anchored = true
         p.CanCollide = false
         p.CanQuery = false
         p.CanTouch = false
         p.CastShadow = false
-        p.Material = Enum.Material.Neon
+        p.Material = glow and Enum.Material.ForceField or Enum.Material.Neon
         p.Color = color
         p.Size = size
+        p.Transparency = alpha or 0
         p.CFrame = base * cf
         p.TopSurface = Enum.SurfaceType.Smooth
         p.BottomSurface = Enum.SurfaceType.Smooth
         p:SetAttribute("SleepGrade", true)
         p.Parent = folder
-        table.insert(parts, { p = p, cf = cf, size = size })
+        table.insert(parts, { p = p, cf = cf, size = size, a = alpha or 0 })
     end
 
-    local function ring(r, count, color, thick, lift)
+    local function ring(r, count, color, thick, lift, glow, alpha)
         for i = 0, count - 1 do
             local a = (i / count) * math.pi * 2
-            local len = (2 * math.pi * r / count) * 1.2
+            local len = (2 * math.pi * r / count) * 1.25
             seg(CFrame.new(math.cos(a) * r, lift or 0, math.sin(a) * r) * CFrame.Angles(0, a + math.pi / 2, 0),
-                Vector3.new(len, 0.06, thick or 0.1), color)
+                Vector3.new(len, 0.05, thick or 0.09), color, glow, alpha)
         end
     end
 
-    local function rainbowRing(r, count, thick)
+    local function glowRing(r, count, color, thick, lift)
         for i = 0, count - 1 do
             local a = (i / count) * math.pi * 2
-            local len = (2 * math.pi * r / count) * 1.2
-            seg(CFrame.new(math.cos(a) * r, 0, math.sin(a) * r) * CFrame.Angles(0, a + math.pi / 2, 0),
-                Vector3.new(len, 0.06, thick or 0.1), Color3.fromHSV(i / count, 0.85, 1))
+            local len = (2 * math.pi * r / count) * 1.6
+            seg(CFrame.new(math.cos(a) * r, lift or 0, math.sin(a) * r) * CFrame.Angles(0, a + math.pi / 2, 0),
+                Vector3.new(len, 0.05, (thick or 0.09) * 3.4), color, true, 0.55)
         end
     end
 
@@ -2147,7 +2114,7 @@ local function circleFx(pos, mode)
             local mid = (a + b) / 2
             local d = b - a
             seg(CFrame.new(mid) * CFrame.Angles(0, -math.atan2(d.Z, d.X), 0),
-                Vector3.new(d.Magnitude, 0.06, thick or 0.1), color)
+                Vector3.new(d.Magnitude, 0.05, thick or 0.09), color)
         end
     end
 
@@ -2155,82 +2122,142 @@ local function circleFx(pos, mode)
         for i = 0, count - 1 do
             local a = (i / count) * math.pi * 2
             seg(CFrame.new(math.cos(a) * r, 0, math.sin(a) * r) * CFrame.Angles(0, a + math.pi / 2, 0),
-                Vector3.new(0.1, 0.06, 0.42), color)
+                Vector3.new(0.09, 0.05, 0.44), color)
+        end
+    end
+
+    local function beams(r, count, color, h)
+        for i = 0, count - 1 do
+            local a = (i / count) * math.pi * 2
+            seg(CFrame.new(math.cos(a) * r, (h or 0.6) / 2, math.sin(a) * r) * CFrame.Angles(0, a + math.pi / 2, 0),
+                Vector3.new(0.1, h or 0.6, 0.1), color, true, 0.45)
         end
     end
 
     if mode == "neon" then
-        ring(R, 30, ACCENT, 0.12)
-        ring(R * 0.72, 22, ACCENT2, 0.08)
+        glowRing(R, 40, ACCENT, 0.1)
+        ring(R, 44, Color3.fromRGB(220, 190, 255), 0.07)
+        ring(R * 0.7, 30, ACCENT2, 0.06)
+        beams(R * 0.7, 12, ACCENT, 0.9)
     elseif mode == "rainbow" then
-        rainbowRing(R, 34, 0.13)
-        rainbowRing(R * 0.7, 24, 0.08)
+        glowRing(R, 44, PINK, 0.1)
+        for i = 0, 47 do
+            local a = (i / 48) * math.pi * 2
+            local len = (2 * math.pi * R / 48) * 1.25
+            seg(CFrame.new(math.cos(a) * R, 0, math.sin(a) * R) * CFrame.Angles(0, a + math.pi / 2, 0),
+                Vector3.new(len, 0.05, 0.08), Color3.fromHSV(i / 48, 0.85, 1))
+        end
+        ring(R * 0.68, 28, Color3.fromRGB(255, 255, 255), 0.05, 0, true, 0.4)
     elseif mode == "satan" then
-        ring(R, 34, Color3.fromRGB(220, 30, 30), 0.13)
-        ring(R * 0.66, 24, Color3.fromRGB(140, 10, 10), 0.07)
-        star(5, R * 0.92, 2, Color3.fromRGB(255, 60, 50), 0.1)
-        runes(R * 1.12, 16, Color3.fromRGB(190, 25, 25))
-        seg(CFrame.new(0, 0, 0), Vector3.new(0.14, 0.06, 0.14), Color3.fromRGB(255, 90, 60))
+        glowRing(R, 42, Color3.fromRGB(190, 20, 20), 0.12)
+        ring(R, 46, Color3.fromRGB(255, 45, 40), 0.08)
+        ring(R * 0.64, 30, Color3.fromRGB(120, 8, 8), 0.06)
+        star(5, R * 0.9, 2, Color3.fromRGB(255, 70, 55), 0.09)
+        star(5, R * 0.9, 2, Color3.fromRGB(255, 160, 140), 0.05, 0.03)
+        runes(R * 1.14, 20, Color3.fromRGB(230, 40, 35))
+        beams(R * 0.4, 8, Color3.fromRGB(255, 60, 40), 1.1)
+        seg(CFrame.new(0, 0, 0), Vector3.new(0.16, 0.05, 0.16), Color3.fromRGB(255, 200, 180))
     elseif mode == "hex" then
-        ring(R, 30, Color3.fromRGB(120, 180, 255), 0.1)
-        star(6, R * 0.85, 2, Color3.fromRGB(200, 230, 255), 0.09)
-        star(6, R * 0.85, 3, Color3.fromRGB(120, 170, 255), 0.09)
+        glowRing(R, 40, Color3.fromRGB(110, 170, 255), 0.1)
+        ring(R, 44, Color3.fromRGB(160, 210, 255), 0.07)
+        star(6, R * 0.86, 2, Color3.fromRGB(220, 240, 255), 0.08)
+        star(6, R * 0.86, 3, Color3.fromRGB(120, 170, 255), 0.06, 0.02)
+        ring(R * 0.3, 16, Color3.fromRGB(230, 245, 255), 0.05, 0, true, 0.4)
     elseif mode == "runes" then
-        ring(R, 32, Color3.fromRGB(240, 240, 255), 0.09)
-        runes(R * 0.82, 20, Color3.fromRGB(200, 210, 255))
-        ring(R * 0.6, 20, Color3.fromRGB(150, 160, 220), 0.06)
+        glowRing(R, 38, Color3.fromRGB(200, 210, 255), 0.09)
+        ring(R, 42, Color3.fromRGB(245, 245, 255), 0.06)
+        runes(R * 0.84, 24, Color3.fromRGB(220, 228, 255))
+        runes(R * 0.58, 18, Color3.fromRGB(180, 190, 240))
+        ring(R * 0.36, 20, Color3.fromRGB(150, 160, 220), 0.05, 0, true, 0.5)
     elseif mode == "pixel" then
-        local step = 0.42
+        local step = 0.36
         local n = math.floor(R * 2 / step)
         for i = 0, n do
             local o = -R + i * step
-            seg(CFrame.new(o, 0, -R), Vector3.new(step * 1.05, 0.06, 0.12), Color3.fromRGB(120, 255, 150))
-            seg(CFrame.new(o, 0, R), Vector3.new(step * 1.05, 0.06, 0.12), Color3.fromRGB(120, 255, 150))
-            seg(CFrame.new(-R, 0, o), Vector3.new(0.12, 0.06, step * 1.05), Color3.fromRGB(120, 255, 150))
-            seg(CFrame.new(R, 0, o), Vector3.new(0.12, 0.06, step * 1.05), Color3.fromRGB(120, 255, 150))
+            local c = Color3.fromRGB(120, 255, 150)
+            seg(CFrame.new(o, 0, -R), Vector3.new(step * 1.1, 0.05, 0.11), c)
+            seg(CFrame.new(o, 0, R), Vector3.new(step * 1.1, 0.05, 0.11), c)
+            seg(CFrame.new(-R, 0, o), Vector3.new(0.11, 0.05, step * 1.1), c)
+            seg(CFrame.new(R, 0, o), Vector3.new(0.11, 0.05, step * 1.1), c)
         end
-    elseif mode == "double" then
-        ring(R, 30, PINK, 0.12)
-        ring(R * 0.62, 22, Color3.fromRGB(255, 220, 240), 0.09)
-        ring(R * 0.32, 16, PINK, 0.07)
-    elseif mode == "pulse" then
-        ring(R * 0.35, 14, ACCENT, 0.1)
-        ring(R * 0.68, 22, ACCENT, 0.1)
-        ring(R, 30, ACCENT, 0.1)
-    elseif mode == "ice" then
-        ring(R, 30, Color3.fromRGB(150, 225, 255), 0.1)
-        for i = 0, 11 do
-            local a = (i / 12) * math.pi * 2
-            seg(CFrame.new(math.cos(a) * R * 0.5, 0, math.sin(a) * R * 0.5) * CFrame.Angles(0, a, 0),
-                Vector3.new(0.09, 0.06, R * 0.42), Color3.fromRGB(220, 245, 255))
-        end
-    elseif mode == "fire" then
-        ring(R, 32, Color3.fromRGB(255, 140, 40), 0.12)
-        ring(R * 0.7, 22, Color3.fromRGB(255, 70, 25), 0.08)
         for i = 0, 15 do
             local a = (i / 16) * math.pi * 2
-            seg(CFrame.new(math.cos(a) * R * 0.85, 0, math.sin(a) * R * 0.85) * CFrame.Angles(0, a, 0),
-                Vector3.new(0.1, 0.06, 0.5), Color3.fromRGB(255, 190, 80))
+            seg(CFrame.new(math.cos(a) * R * 0.5, 0, math.sin(a) * R * 0.5) * CFrame.Angles(0, a, 0),
+                Vector3.new(0.09, 0.05, R * 0.4), Color3.fromRGB(190, 255, 200), true, 0.5)
         end
+    elseif mode == "double" then
+        glowRing(R, 40, PINK, 0.11)
+        ring(R, 44, Color3.fromRGB(255, 215, 240), 0.07)
+        ring(R * 0.6, 28, PINK, 0.07)
+        ring(R * 0.3, 18, Color3.fromRGB(255, 235, 250), 0.05, 0, true, 0.45)
+        beams(R * 0.6, 10, Color3.fromRGB(255, 190, 230), 0.7)
+    elseif mode == "pulse" then
+        for k = 1, 4 do
+            local r = R * (0.3 + k * 0.19)
+            glowRing(r, 26 + k * 4, ACCENT, 0.07, (k - 1) * 0.02)
+            ring(r, 28 + k * 4, Color3.fromRGB(210, 190, 255), 0.05, (k - 1) * 0.02)
+        end
+        beams(R * 0.35, 14, ACCENT2, 1.0)
+    elseif mode == "ice" then
+        glowRing(R, 40, Color3.fromRGB(140, 220, 255), 0.1)
+        ring(R, 44, Color3.fromRGB(220, 245, 255), 0.07)
+        for i = 0, 15 do
+            local a = (i / 16) * math.pi * 2
+            seg(CFrame.new(math.cos(a) * R * 0.52, 0, math.sin(a) * R * 0.52) * CFrame.Angles(0, a, 0),
+                Vector3.new(0.08, 0.05, R * 0.46), Color3.fromRGB(235, 250, 255))
+        end
+        ring(R * 0.28, 16, Color3.fromRGB(255, 255, 255), 0.05, 0, true, 0.35)
+    elseif mode == "fire" then
+        glowRing(R, 42, Color3.fromRGB(255, 120, 40), 0.12)
+        ring(R, 46, Color3.fromRGB(255, 175, 70), 0.07)
+        ring(R * 0.68, 30, Color3.fromRGB(255, 60, 25), 0.06)
+        for i = 0, 19 do
+            local a = (i / 20) * math.pi * 2
+            seg(CFrame.new(math.cos(a) * R * 0.86, 0, math.sin(a) * R * 0.86) * CFrame.Angles(0, a, 0),
+                Vector3.new(0.09, 0.05, 0.55), Color3.fromRGB(255, 210, 120))
+        end
+        beams(R * 0.4, 10, Color3.fromRGB(255, 140, 50), 1.2)
     elseif mode == "void" then
-        ring(R, 30, Color3.fromRGB(25, 20, 35), 0.16)
-        ring(R * 0.7, 20, Color3.fromRGB(120, 70, 220), 0.06)
-        star(8, R * 0.9, 3, Color3.fromRGB(150, 90, 255), 0.06)
+        glowRing(R, 40, Color3.fromRGB(90, 60, 180), 0.14)
+        ring(R, 44, Color3.fromRGB(30, 24, 45), 0.1)
+        ring(R * 0.72, 26, Color3.fromRGB(150, 90, 255), 0.06)
+        star(8, R * 0.9, 3, Color3.fromRGB(190, 130, 255), 0.06)
+        beams(R * 0.45, 9, Color3.fromRGB(140, 80, 240), 1.0)
     end
 
+    local light = Instance.new("PointLight")
+    light.Brightness = 3
+    light.Range = 16 * (S.circleSize or 1)
+    light.Color = parts[1] and parts[1].p.Color or ACCENT
+    light.Shadows = false
+    local holder = Instance.new("Part")
+    holder.Anchored = true
+    holder.CanCollide = false
+    holder.CanQuery = false
+    holder.CanTouch = false
+    holder.CastShadow = false
+    holder.Transparency = 1
+    holder.Size = Vector3.new(0.2, 0.2, 0.2)
+    holder.CFrame = base
+    holder:SetAttribute("SleepGrade", true)
+    holder.Parent = folder
+    light.Parent = holder
+
     task.spawn(function()
-        local dur = 1.15
+        local dur = 1.35
         local t0 = os.clock()
         while true do
             local e = (os.clock() - t0) / dur
             if e >= 1 then break end
-            local s = 0.4 + 0.85 * (1 - (1 - e) ^ 2)
-            local rot = CFrame.Angles(0, e * 1.7, 0)
-            local fade = e ^ 1.3
+            local grow = 1 - (1 - math.min(e / 0.42, 1)) ^ 3
+            local s = 0.35 + 0.75 * grow
+            local rot = CFrame.Angles(0, e * 1.9, 0)
+            local fade = math.max(0, (e - 0.35) / 0.65) ^ 1.15
+            light.Brightness = 3 * (1 - fade)
             for i = 1, #parts do
                 local it = parts[i]
                 it.p.Size = it.size * s
-                it.p.Transparency = fade
+                it.p.Transparency = math.min(1, it.a + fade * (1 - it.a))
                 it.p.CFrame = base * rot * it.cf
             end
             RunS.RenderStepped:Wait()
@@ -2435,7 +2462,6 @@ local function headBuild(mode)
             headPart(Vector3.new(0.11 * k, 0.07 * k, 0.2 * k), Color3.fromRGB(255, 200, 70))
         end
         for i = 0, 5 do
-            local a = (i / 6) * math.pi * 2
             local s = headPart(Vector3.new(0.11 * k, 0.34 * k, 0.11 * k), Color3.fromRGB(255, 240, 160), Enum.MeshType.Sphere)
             s:SetAttribute("Spike", true)
         end
@@ -2452,9 +2478,13 @@ end
 
 local function headStep(dt)
     if HEAD.mode == "off" then return end
-    local char = LP.Character
-    local head = char and char:FindFirstChild("Head")
+    if not HEAD.folder or not HEAD.folder.Parent then
+        local m = HEAD.mode
+        headBuild(m)
+    end
+    local head = resolveHead()
     if not head then return end
+
     HEAD.spin = HEAD.spin + dt * 1.4
     local bob = math.sin(os.clock() * 2.2) * 0.05
     local base = head.CFrame * CFrame.new(0, head.Size.Y * 0.72 + 0.5 + bob, 0) * CFrame.Angles(0, HEAD.spin, 0)
@@ -2463,6 +2493,7 @@ local function headStep(dt)
     for i = 1, n do
         local it = HEAD.parts[i]
         if it.p.Parent then
+            if not it.p.Anchored then it.p.Anchored = true end
             local a = (i / n) * math.pi * 2
             local r = 0.5 * k
             local y = 0
@@ -2476,6 +2507,8 @@ local function headStep(dt)
                 continue
             end
             it.p.CFrame = base * CFrame.new(math.cos(a) * r, y, math.sin(a) * r) * CFrame.Angles(0, a + math.pi / 2, 0)
+        elseif HEAD.folder then
+            it.p.Parent = HEAD.folder
         end
     end
 end
@@ -2491,6 +2524,97 @@ local function setHead(mode)
     end
 end
 
+task.spawn(function()
+    while true do
+        task.wait(0.5)
+        if HEAD.mode ~= "off" then
+            if not HEAD.folder or not HEAD.folder.Parent then
+                pcall(headBuild, HEAD.mode)
+            elseif #HEAD.parts == 0 then
+                pcall(headBuild, HEAD.mode)
+            end
+        end
+    end
+end)
+
+-- ============================== виньетка ==============================
+
+local function vigBuild()
+    if S.vigFrame then return end
+    local f = Instance.new("Frame")
+    f.Name = "SleepVignette"
+    f.Size = UDim2.fromScale(1, 1)
+    f.BackgroundTransparency = 1
+    f.BorderSizePixel = 0
+    f.ZIndex = 4
+    f.Visible = false
+    f.Parent = S.gui
+    S.vigFrame = f
+    table.clear(S.vigParts)
+
+    local function band(name, size, pos, rot, main)
+        local b = Instance.new("Frame")
+        b.Name = name
+        b.Size = size
+        b.Position = pos
+        b.BackgroundColor3 = S.vigColor
+        b.BorderSizePixel = 0
+        b.BackgroundTransparency = 0
+        b.ZIndex = 4
+        b.Parent = f
+        local g = Instance.new("UIGradient")
+        g.Rotation = rot
+        g.Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 0),
+            NumberSequenceKeypoint.new(0.45, 0.55),
+            NumberSequenceKeypoint.new(1, 1),
+        })
+        g.Parent = b
+        table.insert(S.vigParts, { f = b, main = main })
+        return b
+    end
+
+    band("l", UDim2.fromScale(0.3, 1), UDim2.fromScale(0, 0), 0, true)
+    band("r", UDim2.fromScale(0.3, 1), UDim2.fromScale(0.7, 0), 180, true)
+    band("t", UDim2.fromScale(1, 0.16), UDim2.fromScale(0, 0), 90, false)
+    band("b", UDim2.fromScale(1, 0.16), UDim2.fromScale(0, 0.84), 270, false)
+
+    local haze = Instance.new("Frame")
+    haze.Name = "haze"
+    haze.Size = UDim2.fromScale(1, 1)
+    haze.BackgroundColor3 = S.vigColor
+    haze.BackgroundTransparency = 0.86
+    haze.BorderSizePixel = 0
+    haze.ZIndex = 3
+    haze.Parent = f
+    table.insert(S.vigParts, { f = haze, main = false, haze = true })
+end
+
+local function vigApply()
+    if not S.vigFrame then return end
+    for _, it in ipairs(S.vigParts) do
+        if it.haze then
+            it.f.BackgroundTransparency = 1 - S.vigPower * 0.18
+            it.f.BackgroundColor3 = S.vigColor
+        else
+            it.f.BackgroundColor3 = S.vigColor
+            it.f.BackgroundTransparency = 1 - S.vigPower * (it.main and 1 or 0.65)
+        end
+    end
+end
+
+local function setVig(on)
+    S.vigOn = on
+    vigBuild()
+    if not S.vigFrame then return end
+    if on then
+        S.vigFrame.Visible = true
+        vigApply()
+    else
+        S.vigFrame.Visible = false
+    end
+end
+
 -- ============================== питомец ==============================
 
 local DGS = 1.7
@@ -2498,8 +2622,8 @@ local DGS = 1.7
 local DOG = {
     on = false, model = nil, folder = nil, parts = {},
     pos = Vector3.new(0, 0, 0), facing = 0, phase = 0, gait = 0,
-    sitAmt = 0, lieAmt = 0, begAmt = 0, headTurn = 0, headPitch = 0,
-    idleT = 0, conn = nil, blinkT = 2, blinkPulse = 0, happy = 0, sleep = 0, lieT = 0,
+    orbit = 0, headTurn = 0, headPitch = 0,
+    idleT = 0, conn = nil, blinkT = 2, blinkPulse = 0, happy = 0.4,
 }
 
 local DC = {
@@ -2583,16 +2707,12 @@ local function dogPose()
     local gait = DOG.gait
     local sw = math.sin(DOG.phase) * gait * 0.8
     local sw2 = math.cos(DOG.phase) * gait * 0.8
-    local sit = DOG.sitAmt
-    local lie = DOG.lieAmt
-    local beg = DOG.begAmt
     local bob = math.abs(math.sin(DOG.phase * 2)) * gait * 0.05
-    local lift = -0.19 * sit - 0.28 * lie
-    local pitch = -0.3 * sit + 0.03 * lie
     local breath = math.sin(os.clock() * 1.7) * 0.012
+    local beg = 0
 
-    local body = base * CFrame.new(0, (0.63 + lift + bob + breath) * DGS, 0) * CFrame.Angles(pitch, 0, 0)
-    local head = body * CFrame.new(0, 0.27 * DGS, 0.68 * DGS) * CFrame.Angles(-0.08 - 0.36 * lie + DOG.headPitch, DOG.headTurn, 0)
+    local body = base * CFrame.new(0, (0.63 + bob + breath) * DGS, 0)
+    local head = body * CFrame.new(0, 0.27 * DGS, 0.68 * DGS) * CFrame.Angles(-0.08 + DOG.headPitch, DOG.headTurn, 0)
 
     local function put(name, cf)
         local p = DOG.parts[name]
@@ -2612,21 +2732,21 @@ local function dogPose()
     put("earR", head * CFrame.new(0.17 * DGS, 0.28 * DGS, -0.02 * DGS) * CFrame.Angles(0, 0, -0.14))
 
     local blink = DOG.blinkPulse > 0 and 1 or 0
-    local lidDrop = (blink * 0.1 + DOG.happy * 0.055 + DOG.sleep * 0.115) * DGS
+    local lidDrop = (blink * 0.1 + DOG.happy * 0.05) * DGS
     put("eyeL", head * CFrame.new(-0.15 * DGS, 0.05 * DGS, 0.25 * DGS))
     put("eyeR", head * CFrame.new(0.15 * DGS, 0.05 * DGS, 0.25 * DGS))
     put("lidL", head * CFrame.new(-0.15 * DGS, (0.05 + 0.085) * DGS - lidDrop, 0.27 * DGS))
     put("lidR", head * CFrame.new(0.15 * DGS, (0.05 + 0.085) * DGS - lidDrop, 0.27 * DGS))
 
-    local tongueOut = math.max(DOG.happy * 0.7, beg)
+    local tongueOut = math.clamp(DOG.happy, 0, 1)
     local tongue = DOG.parts.tongue
     if tongue then
-        tongue.Transparency = 1 - math.clamp(tongueOut, 0, 1)
+        tongue.Transparency = 1 - tongueOut * 0.85
         put("tongue", head * CFrame.new(0, -0.2 * DGS - tongueOut * 0.04, 0.46 * DGS + tongueOut * 0.07) * CFrame.Angles(0.4 * tongueOut, 0, 0))
     end
 
-    local wag = math.sin(os.clock() * (5 + gait * 9 + DOG.happy * 6)) * (0.3 + gait * 0.4 + lie * 0.1)
-    local t0 = body * CFrame.new(0, 0.14 * DGS, -0.55 * DGS) * CFrame.Angles(-1.0 + sit * 0.3 - lie * 0.25, wag, 0)
+    local wag = math.sin(os.clock() * (5 + gait * 9)) * (0.32 + gait * 0.4)
+    local t0 = body * CFrame.new(0, 0.14 * DGS, -0.55 * DGS) * CFrame.Angles(-1.0, wag, 0)
     put("tail1", t0 * CFrame.new(0, 0.13 * DGS, 0))
     put("tail2", t0 * CFrame.new(0, 0.28 * DGS, 0) * CFrame.Angles(wag * 0.4, 0, 0))
     put("tail3", t0 * CFrame.new(0, 0.41 * DGS, 0) * CFrame.Angles(wag * 0.7, 0, 0))
@@ -2635,16 +2755,25 @@ local function dogPose()
         local z = front and 0.36 * DGS or -0.36 * DGS
         local x = (side == "L") and -0.19 * DGS or 0.19 * DGS
         local pivot = body * CFrame.new(x, -0.27 * DGS, z)
-        local a = ang + (front and sw or sw2) * (1 - lie)
+        local a = ang + (front and sw or sw2)
         local cf = pivot * CFrame.Angles(a, 0, 0)
         put((front and "legF" or "legB") .. side, cf * CFrame.new(0, -0.24 * DGS, 0))
         put((front and "pawF" or "pawB") .. side, cf * CFrame.new(0, -0.48 * DGS, 0.02 * DGS))
     end
 
-    leg("L", true, -1.3 * lie + 0.05 * sit)
-    leg("R", true, -1.3 * lie - 1.2 * beg + math.sin(os.clock() * 9) * 0.14 * beg)
-    leg("L", false, 1.2 * lie - 0.95 * sit)
-    leg("R", false, 1.2 * lie - 0.95 * sit)
+    leg("L", true, 0)
+    leg("R", true, -1.15 * beg + math.sin(os.clock() * 9) * 0.14 * beg)
+    leg("L", false, 0)
+    leg("R", false, 0)
+end
+
+local function groundAt(from)
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = { DOG.folder, LP.Character }
+    local hit = WS:Raycast(from + Vector3.new(0, 5, 0), Vector3.new(0, -18, 0), params)
+    if hit then return hit.Position.Y end
+    return nil
 end
 
 local function dogStep(dt)
@@ -2667,84 +2796,52 @@ local function dogStep(dt)
     DOG.blinkPulse = math.max(0, DOG.blinkPulse - dt)
 
     local ppos = root.Position
-    local look = root.CFrame.LookVector
-    local flatLook = Vector3.new(look.X, 0, look.Z)
-    if flatLook.Magnitude < 0.05 then flatLook = Vector3.new(0, 0, 1) end
-    flatLook = flatLook.Unit
-
     local moving = hum.MoveDirection.Magnitude > 0.1 or root.AssemblyLinearVelocity.Magnitude > 5
     if moving then DOG.idleT = 0 else DOG.idleT = DOG.idleT + dt end
-    local idle = DOG.idleT > 2.2
+    local idle = DOG.idleT > 1.6
 
     local target
     if idle then
-        target = ppos + flatLook * 0.5
+        DOG.orbit = DOG.orbit + dt * 1.15
+        local a = DOG.orbit
+        target = ppos + Vector3.new(math.cos(a), 0, math.sin(a)) * 2.4
+        local tan = Vector3.new(-math.sin(a), 0, math.cos(a))
+        DOG.facing = lerpAngle(DOG.facing, math.atan2(tan.X, tan.Z), math.clamp(dt * 6, 0, 1))
     else
-        target = ppos - flatLook * 3.4
+        local look = root.CFrame.LookVector
+        local flatLook = Vector3.new(look.X, 0, look.Z)
+        if flatLook.Magnitude < 0.05 then flatLook = Vector3.new(0, 0, 1) end
+        target = ppos - flatLook.Unit * 3.2
     end
 
     local delta = target - DOG.pos
     local flat = Vector3.new(delta.X, 0, delta.Z)
     local dist = flat.Magnitude
 
-    if dist > 11 or (ppos - DOG.pos).Magnitude > 45 then
-        DOG.pos = target
+    if dist > 9 or (ppos - DOG.pos).Magnitude > 40 then
+        DOG.pos = Vector3.new(target.X, DOG.pos.Y, target.Z)
         DOG.gait = 0
-        if idle then
-            DOG.facing = math.atan2(-flatLook.X, -flatLook.Z)
-        else
-            DOG.facing = math.atan2(flatLook.X, flatLook.Z)
-        end
-    elseif not idle and dist > 0.7 then
+    elseif dist > 0.5 then
         local dir = flat.Unit
-        DOG.pos = DOG.pos + dir * math.min(dist, (6 + dist * 1.6) * dt)
-        DOG.facing = lerpAngle(DOG.facing, math.atan2(dir.X, dir.Z), math.clamp(dt * 9, 0, 1))
-    elseif idle then
-        local back = math.atan2(-flatLook.X, -flatLook.Z)
-        DOG.facing = lerpAngle(DOG.facing, back, math.clamp(dt * 3.5, 0, 1))
-        if dist > 0.4 then
-            DOG.pos = DOG.pos + flat.Unit * math.min(dist, 2.8 * dt)
+        local spd = idle and 4.6 or math.min(34, 6 + dist * 2.2)
+        DOG.pos = DOG.pos + dir * math.min(dist, spd * dt)
+        if not idle then
+            DOG.facing = lerpAngle(DOG.facing, math.atan2(dir.X, dir.Z), math.clamp(dt * 9, 0, 1))
         end
     end
 
-    DOG.gait = DOG.gait + (((dist > 0.7 and not idle) and 1 or 0) - DOG.gait) * math.clamp(dt * 6, 0, 1)
+    DOG.gait = DOG.gait + ((dist > 0.5 and 1 or 0) - DOG.gait) * math.clamp(dt * 6, 0, 1)
     DOG.phase = DOG.phase + dt * (4 + DOG.gait * 7)
+    DOG.happy = 0.45 + math.sin(os.clock() * 0.9) * 0.35
 
-    local wantSit = (idle and DOG.idleT > 2.6) and 1 or 0
-    local wantLie = (idle and DOG.idleT > 5.4) and 1 or 0
-    local wantBeg = (wantLie == 1 and math.sin(os.clock() * 0.55) > 0) and 1 or 0
+    local lookTo = ppos - DOG.pos
+    local ang = math.atan2(lookTo.X, lookTo.Z) - DOG.facing
+    ang = (ang + math.pi) % (math.pi * 2) - math.pi
+    DOG.headTurn = DOG.headTurn + (math.clamp(ang, -0.8, 0.8) - DOG.headTurn) * math.clamp(dt * 4, 0, 1)
+    DOG.headPitch = DOG.headPitch + ((0.1 - DOG.headPitch)) * math.clamp(dt * 2, 0, 1)
 
-    DOG.sitAmt = DOG.sitAmt + (wantSit - DOG.sitAmt) * math.clamp(dt * 3, 0, 1)
-    DOG.lieAmt = DOG.lieAmt + (wantLie - DOG.lieAmt) * math.clamp(dt * 2.2, 0, 1)
-    DOG.begAmt = DOG.begAmt + (wantBeg - DOG.begAmt) * math.clamp(dt * 1.6, 0, 1)
-    DOG.happy = DOG.happy + (math.max(beg, sit * 0.6) - DOG.happy) * math.clamp(dt * 2, 0, 1)
-
-    if idle then
-        DOG.lieT = DOG.lieT + dt
-    else
-        DOG.lieT = 0
-    end
-    local wantSleep = (DOG.lieT > 9) and 1 or 0
-    DOG.sleep = DOG.sleep + (wantSleep - DOG.sleep) * math.clamp(dt * 1.2, 0, 1)
-
-    if idle then
-        local toP = ppos - DOG.pos
-        local ang = math.atan2(toP.X, toP.Z) - DOG.facing
-        ang = (ang + math.pi) % (math.pi * 2) - math.pi
-        DOG.headTurn = DOG.headTurn + (math.clamp(ang, -0.9, 0.9) - DOG.headTurn) * math.clamp(dt * 4, 0, 1)
-        DOG.headPitch = DOG.headPitch + ((beg * 0.22 - lie * 0.1) - DOG.headPitch) * math.clamp(dt * 3, 0, 1)
-    else
-        DOG.headTurn = DOG.headTurn * (1 - math.clamp(dt * 4, 0, 1))
-        DOG.headPitch = DOG.headPitch * (1 - math.clamp(dt * 4, 0, 1))
-    end
-
-    local params = RaycastParams.new()
-    params.FilterType = Enum.RaycastFilterType.Exclude
-    params.FilterDescendantsInstances = { DOG.folder, LP.Character }
-    local hit = WS:Raycast(DOG.pos + Vector3.new(0, 7, 0), Vector3.new(0, -32, 0), params)
-    if hit then
-        DOG.pos = Vector3.new(DOG.pos.X, hit.Position.Y + 0.02, DOG.pos.Z)
-    end
+    local gy = groundAt(root.Position) or groundAt(DOG.pos) or (root.Position.Y - root.Size.Y / 2)
+    DOG.pos = Vector3.new(DOG.pos.X, gy + 0.02, DOG.pos.Z)
 
     dogPose()
 end
@@ -2760,7 +2857,7 @@ local function setDog(on)
             DOG.pos = root.Position - root.CFrame.LookVector * 2.5
             DOG.facing = math.atan2(root.CFrame.LookVector.X, root.CFrame.LookVector.Z)
         end
-        DOG.sitAmt, DOG.lieAmt, DOG.begAmt, DOG.idleT, DOG.gait, DOG.lieT = 0, 0, 0, 0, 0, 0
+        DOG.idleT, DOG.gait, DOG.orbit = 0, 0, 0
         pcall(dogPose)
         if not DOG.conn then
             DOG.conn = RunS.RenderStepped:Connect(function(dt) pcall(dogStep, dt) end)
@@ -2773,31 +2870,6 @@ local function setDog(on)
         table.clear(DOG.parts)
     end
 end
-
-task.spawn(function()
-    while true do
-        task.wait(0.25)
-        local char = LP.Character
-        local hum = char and char:FindFirstChildOfClass("Humanoid")
-        if hum and hum.Health > 0 then
-            local moving = hum.MoveDirection.Magnitude > 0.1
-            if moving or hum.Jump then
-                S.idleT = 0
-            else
-                S.idleT = S.idleT + 0.25
-            end
-            if S.dogOn and not S.playerSit and S.idleT >= 15 and hum.FloorMaterial ~= Enum.Material.Air then
-                S.playerSit = true
-                pcall(function() hum.Sit = true end)
-            elseif S.playerSit and (moving or S.idleT < 1) then
-                S.playerSit = false
-                pcall(function() hum.Sit = false end)
-            end
-        elseif S.playerSit then
-            S.playerSit = false
-        end
-    end
-end)
 
 -- ============================== fps ==============================
 
@@ -2881,21 +2953,11 @@ local function setShadows(off)
         Lighting.GlobalShadows = false
         Lighting.EnvironmentDiffuseScale = 0
         Lighting.EnvironmentSpecularScale = 0
-        local at = Lighting:FindFirstChildOfClass("Atmosphere")
-        if at and not S.fogOn then
-            at.Density = 0
-            at.Haze = 0
-        end
     else
         if not S.orig.done then return end
         Lighting.GlobalShadows = S.orig.shadows ~= false
         Lighting.EnvironmentDiffuseScale = S.orig.diffuse or 1
         Lighting.EnvironmentSpecularScale = S.orig.spec or 1
-        local at = Lighting:FindFirstChildOfClass("Atmosphere")
-        if at and not S.fogOn then
-            at.Density = S.orig.atmDensity or 0.3
-            at.Haze = S.orig.atmHaze or 0
-        end
     end
 end
 
@@ -3198,10 +3260,6 @@ local function enforce()
         end
     end
 
-    if S.thirdPerson and LP.CameraMode ~= Enum.CameraMode.Classic then
-        pcall(function() LP.CameraMode = Enum.CameraMode.Classic end)
-    end
-
     if S.jumpBoost then pcall(jumpStep) end
 
     pcall(applyFov)
@@ -3244,8 +3302,8 @@ local function watchChar(char)
     S.accState = S.accTemplate and "ready" or "idle"
     S.accHead = nil
     S.accHeadAt = 0
-    S.playerSit = false
     S.idleT = 0
+    S.camS = nil
 
     enforce()
     for _, d in ipairs({ 0.2, 0.5, 0.9, 1.4, 2.2, 3.2 }) do
@@ -4034,6 +4092,7 @@ local function build()
     end
 
     pcall(ensureGrade)
+    pcall(vigBuild)
 
     local tb = create("TextButton", {
         Size = UDim2.fromOffset(52, 20),
@@ -4370,6 +4429,17 @@ local function build()
         S.fovTarget = math.clamp(v, 40, 120)
         applyFov()
     end, 1)
+    row("Плавность камеры", S.camSmoothOn, function(v)
+        S.camSmoothOn = v
+        S.camS = nil
+        if v then status("плавность включена") else status("плавность выключена") end
+    end)
+    S.visSmooth = slider("Сила плавности", 0, 1, S.camSmooth, function(v)
+        S.camSmooth = v
+        if not S.camSmoothOn and v > 0 then
+            S.camSmoothOn = true
+        end
+    end, 0.05, function(v) return string.format("%.2f", v) end)
     section("ТРЕТЬЕ ЛИЦО")
     S.setThird = row("Третье лицо (X)", S.thirdPerson, function(v)
         applyThirdPerson(v)
@@ -4404,40 +4474,30 @@ local function build()
 
     -- Визуалы
     S.panel = S.pages.vis
-    section("ТУМАН")
-    S.setFogRow = row("Туман", S.fogOn, function(v)
-        if v then
-            S.fogOn = true
-            fogCapture()
-            fogStep()
-            status("туман включён")
-        else
-            setFogOff()
-            status("туман выключен")
-        end
+    section("ВИНЬЕТКА")
+    row("Затемнение по краям", S.vigOn, function(v)
+        setVig(v)
+        if v then status("виньетка включена") else status("виньетка выключена") end
     end)
-    S.visFogD = slider("Дальность тумана", 30, 3000, S.fogEnd, function(v)
-        S.fogEnd = v
-        applyFog()
-    end, 10)
-    S.visFogS = slider("Начало тумана", 0, 400, S.fogStart, function(v)
-        S.fogStart = v
-        applyFog()
-    end, 5)
-    local fogBox = chipGrid(1, 5)
-    local FOG_COLORS = {
-        { t = "Белый",  c = Color3.fromRGB(235, 235, 240) },
-        { t = "Серый",  c = Color3.fromRGB(120, 122, 130) },
-        { t = "Чёрный", c = Color3.fromRGB(10, 10, 14) },
-        { t = "Синий",  c = Color3.fromRGB(70, 110, 190) },
-        { t = "Огонь",  c = Color3.fromRGB(190, 90, 50) },
+    S.visVig = slider("Сила затемнения", 0.1, 1, S.vigPower, function(v)
+        S.vigPower = v
+        if not S.vigOn then setVig(true) end
+        vigApply()
+    end, 0.05, function(v) return string.format("%.2f", v) end)
+    local vigBox = chipGrid(1, 4)
+    local VIG_COLORS = {
+        { t = "Чёрный",  c = Color3.fromRGB(0, 0, 0) },
+        { t = "Серый",   c = Color3.fromRGB(90, 92, 100) },
+        { t = "Белый",   c = Color3.fromRGB(235, 240, 255) },
+        { t = "Фиолет",  c = Color3.fromRGB(60, 30, 110) },
     }
-    for _, fc in ipairs(FOG_COLORS) do
-        local col = fc.c
-        chip(fogBox, fc.t, function()
-            S.fogColor = col
-            applyFog()
-            status("цвет тумана: " .. string.lower(fc.t))
+    for _, vc in ipairs(VIG_COLORS) do
+        local col = vc.c
+        chip(vigBox, vc.t, function()
+            S.vigColor = col
+            if not S.vigOn then setVig(true) end
+            vigApply()
+            status("края: " .. string.lower(vc.t))
         end)
     end
 
@@ -4617,7 +4677,7 @@ local function build()
         pcall(function() RunS:UnbindFromRenderStep("SleepDash") end)
         pcall(function() RunS:UnbindFromRenderStep("SleepSlide") end)
         pcall(function() RunS:UnbindFromRenderStep("SleepCap") end)
-        pcall(function() RunS:UnbindFromRenderStep("SleepFog") end)
+        pcall(function() RunS:UnbindFromRenderStep("SleepCamSmooth") end)
         pcall(function() CAS:UnbindAction("SleepDash") end)
         if S.jumpBoost then pcall(applyJumpBoost, false) end
         if S.mouseSaved then
@@ -4630,7 +4690,6 @@ local function build()
         pcall(clearTrail)
         pcall(headClear)
         pcall(setDog, false)
-        pcall(fogRestore)
         pcall(saveNow)
         if S.gradeFx then pcall(function() S.gradeFx:Destroy() end) end
         if S.partsFolder then
@@ -4736,6 +4795,12 @@ local function applyCfg()
         pcall(applyFov)
     end
 
+    if type(c.camSmooth) == "number" and S.visSmooth then
+        S.camSmooth = c.camSmooth
+        S.visSmooth(c.camSmooth)
+    end
+    if type(c.camSmoothOn) == "boolean" then S.camSmoothOn = c.camSmoothOn end
+
     if type(c.headless) == "boolean" and S.setHeadless then pcall(S.setHeadless, c.headless) end
     if type(c.korblox) == "boolean" and S.setKorR then pcall(S.setKorR, c.korblox) end
     if type(c.force) == "boolean" and S.setForce then pcall(S.setForce, c.force) end
@@ -4748,25 +4813,21 @@ local function applyCfg()
         pcall(setNoClip, LP.Character or myChar(), c.noclip)
     end
 
-    if type(c.fogEnd) == "number" and S.visFogD then
-        S.fogEnd = c.fogEnd
-        S.visFogD(c.fogEnd)
-    end
-    if type(c.fogStart) == "number" and S.visFogS then
-        S.fogStart = c.fogStart
-        S.visFogS(c.fogStart)
-    end
-    if type(c.fogColor) == "table" and type(c.fogColor[1]) == "number" then
-        S.fogColor = Color3.fromRGB(c.fogColor[1], c.fogColor[2], c.fogColor[3])
-    end
-    if c.fogOn == true and S.setFogRow then pcall(S.setFogRow, true) end
-
     if type(c.landMode) == "string" then S.landMode = c.landMode end
     if type(c.landCount) == "number" and S.visLandN then
         S.landCount = c.landCount
         S.visLandN(c.landCount)
     end
     if type(c.circleMode) == "string" then S.circleMode = c.circleMode end
+
+    if type(c.vigPower) == "number" and S.visVig then
+        S.vigPower = c.vigPower
+        S.visVig(c.vigPower)
+    end
+    if type(c.vigColor) == "table" and type(c.vigColor[1]) == "number" then
+        S.vigColor = Color3.fromRGB(c.vigColor[1], c.vigColor[2], c.vigColor[3])
+    end
+    if c.vigOn == true then pcall(setVig, true) end
 
     if type(c.trailMode) == "string" then S.trailMode = c.trailMode end
     if type(c.trailWidth) == "number" and S.visTrailW then
