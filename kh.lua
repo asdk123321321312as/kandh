@@ -1,4 +1,4 @@
--- Sleepscript
+-- Sleepscript хуй
 
 print("[Sleep] старт")
 
@@ -98,9 +98,9 @@ local S = {
     accCurrent = 0, accOffsetY = 0, accAttr = "SleepHatPart", accLast = "не запускалось",
     accTemplate = nil, accState = "idle", accMountAt = 0, accFailAt = 0, accCache = {},
     accAlpha = 0, accGen = 0, accNode = nil, accHead = nil, accHandle = nil, accAtt = nil,
-    accOffsetCF = nil, accInfo = nil, accList = {}, accMode = nil, accWeld = nil, nativeFails = 0,
+    accOffsetCF = nil, accInfo = nil, accList = {}, accMode = nil, accPivot = nil,
     accTick = 0, accHeadAt = 0,
-    weldMode = false,
+
     hidingNow = false, origT = "SleepOrigT", partsFolder = nil,
 
     tailAttr = "SleepTail",
@@ -136,9 +136,7 @@ local S = {
 
     headMode = "off", headSize = 1.6,
 
-    camSmooth = 0.45, camSmoothOn = true, camS = nil, camBound = false,
-
-    dogOn = false, idleT = 0,
+    dogOn = false, dogSize = 1, idleT = 0,
 
     hudOn = false, hudFrame = nil, hudFps = nil, hudPing = nil, hudPos = nil,
 
@@ -155,7 +153,8 @@ local S = {
 
     visOffset = nil, visAlpha = nil, visSpeed = nil, visDashDist = nil, visDashCool = nil,
     visJump = nil, visFov = nil, visCap = nil, paintMode = nil,
-    visLandN = nil, visTrailW = nil, visTrailL = nil, visHeadSize = nil, visSmooth = nil, visCircSize = nil,
+    visLandN = nil, visTrailW = nil, visTrailL = nil, visHeadSize = nil, visDogSize = nil,
+    visCircSize = nil,
 
     cfg = nil,
 
@@ -271,9 +270,8 @@ local function saveNow()
         trailLife = S.trailLife,
         headMode = S.headMode,
         headSize = S.headSize,
-        camSmooth = S.camSmooth,
-        camSmoothOn = S.camSmoothOn,
         dogOn = S.dogOn,
+        dogSize = S.dogSize,
     }
     local ok, data = pcall(function() return game:GetService("HttpService"):JSONEncode(c) end)
     if not ok or not data then return false end
@@ -536,10 +534,9 @@ local function hasAcc()
 end
 
 local function clearAcc()
-    if S.accWeld then pcall(function() S.accWeld:Destroy() end) end
-    S.accWeld = nil
     if S.accNode then pcall(function() S.accNode:Destroy() end) end
-    S.accNode, S.accHead, S.accHandle, S.accAtt, S.accOffsetCF = nil, nil, nil, nil, nil
+    S.accNode, S.accHead, S.accHandle, S.accAtt = nil, nil, nil, nil
+    S.accPivot = nil
     S.accMode = nil
     S.accHeadAt = 0
     table.clear(S.accList)
@@ -667,14 +664,6 @@ local function prepPart(p)
     pcall(function() p.LocalTransparencyModifier = 0 end)
 end
 
-local function hatAttachment(handle)
-    for _, n in ipairs({ "HatAttachment", "AccessoryAttachment", "HatAttachment2" }) do
-        local a = handle:FindFirstChild(n)
-        if a and a:IsA("Attachment") then return a end
-    end
-    return handle:FindFirstChildWhichIsA("Attachment")
-end
-
 local function headMountCF(head)
     local att = head:FindFirstChild("HatAttachment")
         or head:FindFirstChild("HairAttachment")
@@ -684,18 +673,9 @@ local function headMountCF(head)
         base = att.WorldCFrame
     else
         local s = head.Size
-        base = head.CFrame * CFrame.new(0, s.Y * 0.55, -s.Z * 0.35)
+        base = head.CFrame * CFrame.new(0, s.Y * 0.5, -s.Z * 0.05)
     end
     return base * CFrame.new(0, S.accOffsetY, 0)
-end
-
-local function syncAccPose()
-    if not hasAcc() then return end
-    local handle = S.accHandle
-    if not handle or not handle.Parent then return end
-    local head = S.accHead
-    if not head or not head.Parent then return end
-    handle.CFrame = headMountCF(head)
 end
 
 local function accMark(node)
@@ -704,57 +684,6 @@ local function accMark(node)
     for _, d in ipairs(node:GetDescendants()) do
         pcall(function() d:SetAttribute(S.accAttr, true) end)
     end
-end
-
-local function unhook(handle, head)
-    for _, d in ipairs(handle:GetChildren()) do
-        if d:IsA("JointInstance") or d:IsA("WeldConstraint") then pcall(function() d:Destroy() end) end
-    end
-    if head then
-        for _, d in ipairs(head:GetChildren()) do
-            if (d:IsA("JointInstance") or d:IsA("WeldConstraint")) and (d.Part0 == handle or d.Part1 == handle) then
-                pcall(function() d:Destroy() end)
-            end
-        end
-    end
-    S.accWeld = nil
-end
-
-local function weldedTo(handle, head)
-    if not handle or not head then return false end
-    for _, d in ipairs(handle:GetChildren()) do
-        if d:IsA("JointInstance") or d:IsA("WeldConstraint") then
-            if d.Part0 == head or d.Part1 == head then return true end
-        end
-    end
-    for _, d in ipairs(head:GetChildren()) do
-        if d:IsA("JointInstance") or d:IsA("WeldConstraint") then
-            if d.Part0 == handle or d.Part1 == handle then return true end
-        end
-    end
-    return false
-end
-
-local function tryNative(tpl, hum, char, head)
-    if S.nativeFails >= 2 then return nil end
-    if not (tpl:IsA("Accessory") or tpl:IsA("Hat")) then return nil end
-    local ok, clone = pcall(function() return tpl:Clone() end)
-    if not ok or not clone then return nil end
-    accMark(clone)
-    for _, d in ipairs(clone:GetDescendants()) do
-        if d:IsA("BasePart") then prepPart(d) end
-    end
-    pcall(function() clone:PivotTo(headMountCF(head)) end)
-    local okAdd = pcall(function() hum:AddAccessory(clone) end)
-    local h = clone:FindFirstChild("Handle") or clone:FindFirstChildWhichIsA("BasePart", true)
-    if okAdd and h and h:IsDescendantOf(char) and weldedTo(h, head) then
-        if (h.Position - head.Position).Magnitude < 4 then
-            return clone, h
-        end
-    end
-    pcall(function() clone:Destroy() end)
-    S.nativeFails = S.nativeFails + 1
-    return nil
 end
 
 local function buildManual(tpl, src, head)
@@ -826,11 +755,6 @@ function mountAcc()
         S.accLast = "нет головы"
         return
     end
-    local hum = char:FindFirstChildOfClass("Humanoid")
-    if not hum then
-        S.accLast = "нет Humanoid"
-        return
-    end
     local tpl = S.accTemplate
     local src = handleFrom(tpl)
     if not src then
@@ -839,90 +763,73 @@ function mountAcc()
         return
     end
 
-    local node, handle, mode = tryNative(tpl, hum, char, head)
-
-    if not node then
-        local okB, n2, h2 = pcall(buildManual, tpl, src, head)
-        if not okB or not n2 then
-            S.accLast = "сборка не удалась"
-            S.accState = "failed"
-            S.accFailAt = os.clock()
-            return
-        end
-        node, handle, mode = n2, h2, "weld"
-    else
-        mode = "native"
+    local okB, node, handle = pcall(buildManual, tpl, src, head)
+    if not okB or not node or not handle then
+        S.accLast = "сборка не удалась"
+        S.accState = "failed"
+        S.accFailAt = os.clock()
+        return
     end
+
+    node.Parent = getFolder()
+    for _, p in ipairs(accPartsOf(node)) do
+        if p:IsA("BasePart") then
+            p.Anchored = true
+            p.CanCollide = false
+            p.Massless = true
+        end
+    end
+
+    local pivot = node:GetPivot()
+    S.accPivot = handle.CFrame:Inverse() * pivot
 
     S.accHead = head
     S.accHeadAt = os.clock()
     S.accHandle = handle
     S.accNode = node
-    S.accMode = mode
+    S.accMode = "cframe"
     S.accList = accPartsOf(node)
 
-    if mode == "native" then
-        pcall(accAlphaApply, node)
-        S.accLast = "надет (native)"
-    else
-        node.Parent = getFolder()
-        handle.Anchored = false
-        handle.CFrame = headMountCF(head)
-        local w = Instance.new("WeldConstraint")
-        w.Part0 = handle
-        w.Part1 = head
-        w.Parent = handle
-        S.accWeld = w
-        pcall(accAlphaApply, node)
-        S.accLast = "надет (weld)"
-    end
-
-    task.delay(0.35, function()
-        if S.accNode ~= node then return end
-        if not handle.Parent then return end
-        if not head.Parent then return end
-        unhook(handle, head)
-        if node.Parent ~= getFolder() then pcall(function() node.Parent = getFolder() end) end
-        handle.Anchored = true
-        handle.CFrame = headMountCF(head)
-        S.accMode = "cframe"
-        S.accLast = "надет (слежение)"
-    end)
+    pcall(accAlphaApply, node)
+    node:PivotTo(headMountCF(head) * S.accPivot)
+    S.accLast = "надет (слежение)"
 end
 
 track(RunS.RenderStepped:Connect(function()
     if S.accCurrent == 0 then return end
     if not hasAcc() then return end
+    local node = S.accNode
     local h = S.accHandle
     if not h or not h.Parent then return end
+    if not S.accPivot then return end
 
     S.accTick = S.accTick + 1
     if S.accTick % 4 == 0 then
         for i = 1, #S.accList do
             local p = S.accList[i]
-            if p.Parent and p.LocalTransparencyModifier ~= 0 then p.LocalTransparencyModifier = 0 end
+            if p.Parent and p:IsA("BasePart") and p.LocalTransparencyModifier ~= 0 then
+                p.LocalTransparencyModifier = 0
+            end
         end
     end
 
     local head = S.accHead
+    local now = os.clock()
     if not head or not head.Parent then
-        local now = os.clock()
-        if now - S.accHeadAt > 0.5 then
+        if now - S.accHeadAt > 0.2 then
             S.accHeadAt = now
-            head = headPartOf(LP.Character or myChar())
+            local c = LP.Character or myChar()
+            head = headPartOf(c)
+            if not head then
+                local hum = c and c:FindFirstChildOfClass("Humanoid")
+                head = hum and hum.RootPart
+            end
             S.accHead = head
         end
     end
     if not head or not head.Parent then return end
 
-    if S.accMode ~= "cframe" then
-        if (h.Position - head.Position).Magnitude > 2.5 then
-            h.CFrame = headMountCF(head)
-        end
-        return
-    end
-
-    h.CFrame = headMountCF(head)
+    node:PivotTo(headMountCF(head) * S.accPivot)
 end))
 
 task.spawn(function()
@@ -942,7 +849,6 @@ end)
 local function setAcc(id)
     S.accGen = (S.accGen or 0) + 1
     S.accCurrent = id
-    S.nativeFails = 0
     pcall(clearAcc)
     S.accTemplate = nil
     S.accMountAt = 0
@@ -1598,38 +1504,9 @@ end
 
 bindCam(WS.CurrentCamera)
 track(WS:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
-    S.camS = nil
     bindCam(WS.CurrentCamera)
     applyFov()
 end))
-
--- ============================== плавность камеры ==============================
-
-local function camSmoothStep(dt)
-    if not S.camSmoothOn or S.camSmooth <= 0.01 then
-        S.camS = nil
-        return
-    end
-    local cam = WS.CurrentCamera
-    if not cam then return end
-    if cam.CameraType == Enum.CameraType.Scriptable then
-        S.camS = nil
-        return
-    end
-    local target = cam.CFrame
-    if not S.camS then
-        S.camS = target
-        return
-    end
-    local a = 1 - math.exp(-dt * (14 + S.camSmooth * 46))
-    S.camS = S.camS:Lerp(target, a)
-    cam.CFrame = S.camS
-end
-
-pcall(function()
-    RunS:BindToRenderStep("SleepCamSmooth", Enum.RenderPriority.Camera.Value + 1, camSmoothStep)
-    S.camBound = true
-end)
 
 -- ============================== третье лицо ==============================
 
@@ -2535,10 +2412,10 @@ end)
 
 -- ============================== питомец ==============================
 
-local DGS = 1.6
+local DOG_BASE = 2.4
 
 local DOG = {
-    on = false, model = nil, folder = nil, parts = {},
+    on = false, model = nil, folder = nil, parts = {}, scale = 1,
     pos = Vector3.new(0, 0, 0), facing = 0, phase = 0, gait = 0,
     orbit = 0, headTurn = 0, headPitch = 0,
     idleT = 0, conn = nil, blinkT = 2, blinkPulse = 0,
@@ -2547,14 +2424,20 @@ local DOG = {
 }
 
 local DC = {
-    fur  = Color3.fromRGB(238, 235, 228),
-    furD = Color3.fromRGB(202, 196, 186),
-    dark = Color3.fromRGB(26, 24, 24),
-    eye  = Color3.fromRGB(22, 20, 20),
-    collar = Color3.fromRGB(214, 58, 62),
-    gold = Color3.fromRGB(240, 198, 80),
-    pink = Color3.fromRGB(242, 142, 162),
+    fur   = Color3.fromRGB(226, 190, 140),
+    furL  = Color3.fromRGB(245, 231, 205),
+    furD  = Color3.fromRGB(186, 148, 108),
+    dark  = Color3.fromRGB(30, 26, 24),
+    eye   = Color3.fromRGB(24, 18, 16),
+    shine = Color3.fromRGB(255, 255, 255),
+    collar = Color3.fromRGB(206, 52, 56),
+    gold  = Color3.fromRGB(240, 198, 80),
+    pink  = Color3.fromRGB(240, 138, 158),
 }
+
+local function dogS()
+    return DOG_BASE * (DOG.scale or 1)
+end
 
 local function lerpAngle(a, b, t)
     local d = (b - a + math.pi) % (math.pi * 2) - math.pi
@@ -2576,10 +2459,12 @@ local function dogBuild()
     DOG.model = m
     table.clear(DOG.parts)
 
-    local function add(name, size, color, wedge)
-        local p = Instance.new(wedge and "WedgePart" or "Part")
+    local S0 = dogS()
+
+    local function add(name, size, color, mesh, trans)
+        local p = Instance.new("Part")
         p.Name = name
-        p.Size = size * DGS
+        p.Size = size * S0
         p.Color = color
         p.Material = Enum.Material.SmoothPlastic
         p.Anchored = true
@@ -2587,118 +2472,164 @@ local function dogBuild()
         p.CanQuery = false
         p.CanTouch = false
         p.CastShadow = true
+        p.Transparency = trans or 0
         p.TopSurface = Enum.SurfaceType.Smooth
         p.BottomSurface = Enum.SurfaceType.Smooth
+        if mesh then
+            local sm = Instance.new("SpecialMesh", p)
+            sm.MeshType = mesh
+        end
         p.Parent = m
         DOG.parts[name] = p
         return p
     end
 
-    add("body", Vector3.new(0.6, 0.54, 1.0), DC.fur)
-    add("neck", Vector3.new(0.34, 0.36, 0.24), DC.fur)
-    add("head", Vector3.new(0.5, 0.5, 0.5), DC.fur)
-    add("snout", Vector3.new(0.3, 0.24, 0.3), DC.furD)
-    add("nose", Vector3.new(0.17, 0.13, 0.1), DC.dark)
-    add("eyeL", Vector3.new(0.11, 0.11, 0.06), DC.eye)
-    add("eyeR", Vector3.new(0.11, 0.11, 0.06), DC.eye)
-    add("lidL", Vector3.new(0.14, 0.09, 0.07), DC.fur)
-    add("lidR", Vector3.new(0.14, 0.09, 0.07), DC.fur)
-    add("mouth", Vector3.new(0.19, 0.04, 0.06), DC.dark)
-    add("tongue", Vector3.new(0.14, 0.04, 0.2), DC.pink)
-    add("earL", Vector3.new(0.16, 0.24, 0.1), DC.furD, true)
-    add("earR", Vector3.new(0.16, 0.24, 0.1), DC.furD, true)
-    add("collar", Vector3.new(0.64, 0.12, 0.12), DC.collar)
-    add("tag", Vector3.new(0.12, 0.12, 0.05), DC.gold)
-    add("tail1", Vector3.new(0.15, 0.26, 0.15), DC.fur)
-    add("tail2", Vector3.new(0.13, 0.22, 0.13), DC.fur)
-    add("tail3", Vector3.new(0.11, 0.17, 0.11), DC.furD)
+    add("chest", Vector3.new(0.62, 0.58, 0.66), DC.fur, Enum.MeshType.Sphere)
+    add("belly", Vector3.new(0.56, 0.52, 0.86), DC.fur, Enum.MeshType.Sphere)
+    add("rump", Vector3.new(0.6, 0.56, 0.58), DC.fur, Enum.MeshType.Sphere)
+    add("chestFur", Vector3.new(0.44, 0.4, 0.3), DC.furL, Enum.MeshType.Sphere)
+    add("backFur", Vector3.new(0.34, 0.14, 0.62), DC.furD, Enum.MeshType.Sphere)
+    add("neck", Vector3.new(0.34, 0.4, 0.34), DC.fur, Enum.MeshType.Sphere)
+    add("head", Vector3.new(0.5, 0.48, 0.5), DC.fur, Enum.MeshType.Sphere)
+    add("skull", Vector3.new(0.4, 0.28, 0.36), DC.furL, Enum.MeshType.Sphere)
+    add("muzzle", Vector3.new(0.3, 0.22, 0.36), DC.furL, Enum.MeshType.Sphere)
+    add("bridge", Vector3.new(0.16, 0.12, 0.3), DC.fur, Enum.MeshType.Sphere)
+    add("nose", Vector3.new(0.14, 0.11, 0.1), DC.dark, Enum.MeshType.Sphere)
+    add("mouth", Vector3.new(0.18, 0.04, 0.12), DC.dark)
+    add("tongue", Vector3.new(0.13, 0.04, 0.22), DC.pink, Enum.MeshType.Sphere)
+    add("eyeL", Vector3.new(0.1, 0.11, 0.08), DC.eye, Enum.MeshType.Sphere)
+    add("eyeR", Vector3.new(0.1, 0.11, 0.08), DC.eye, Enum.MeshType.Sphere)
+    add("shineL", Vector3.new(0.04, 0.04, 0.03), DC.shine, Enum.MeshType.Sphere)
+    add("shineR", Vector3.new(0.04, 0.04, 0.03), DC.shine, Enum.MeshType.Sphere)
+    add("lidL", Vector3.new(0.13, 0.09, 0.08), DC.fur, Enum.MeshType.Sphere)
+    add("lidR", Vector3.new(0.13, 0.09, 0.08), DC.fur, Enum.MeshType.Sphere)
+    add("browL", Vector3.new(0.1, 0.05, 0.1), DC.furD, Enum.MeshType.Sphere)
+    add("browR", Vector3.new(0.1, 0.05, 0.1), DC.furD, Enum.MeshType.Sphere)
+    add("cheekL", Vector3.new(0.16, 0.18, 0.16), DC.furL, Enum.MeshType.Sphere)
+    add("cheekR", Vector3.new(0.16, 0.18, 0.16), DC.furL, Enum.MeshType.Sphere)
+    add("earL1", Vector3.new(0.16, 0.2, 0.08), DC.furD)
+    add("earL2", Vector3.new(0.14, 0.18, 0.06), DC.furD)
+    add("earR1", Vector3.new(0.16, 0.2, 0.08), DC.furD)
+    add("earR2", Vector3.new(0.14, 0.18, 0.06), DC.furD)
+    add("collar", Vector3.new(0.46, 0.11, 0.46), DC.collar)
+    add("tag", Vector3.new(0.1, 0.1, 0.04), DC.gold, Enum.MeshType.Sphere)
+    add("tail1", Vector3.new(0.15, 0.22, 0.15), DC.fur, Enum.MeshType.Sphere)
+    add("tail2", Vector3.new(0.14, 0.2, 0.14), DC.fur, Enum.MeshType.Sphere)
+    add("tail3", Vector3.new(0.12, 0.18, 0.12), DC.furL, Enum.MeshType.Sphere)
+    add("tail4", Vector3.new(0.1, 0.16, 0.1), DC.furL, Enum.MeshType.Sphere)
     for _, s in ipairs({ "L", "R" }) do
-        add("legF" .. s, Vector3.new(0.16, 0.48, 0.16), DC.fur)
-        add("pawF" .. s, Vector3.new(0.18, 0.1, 0.22), DC.furD)
-        add("legB" .. s, Vector3.new(0.17, 0.46, 0.17), DC.fur)
-        add("pawB" .. s, Vector3.new(0.19, 0.1, 0.23), DC.furD)
+        add("legUF" .. s, Vector3.new(0.15, 0.26, 0.15), DC.fur)
+        add("legLF" .. s, Vector3.new(0.13, 0.24, 0.13), DC.furD)
+        add("pawF" .. s, Vector3.new(0.17, 0.1, 0.22), DC.furL, Enum.MeshType.Sphere)
+        add("legUB" .. s, Vector3.new(0.17, 0.26, 0.17), DC.fur)
+        add("legLB" .. s, Vector3.new(0.14, 0.24, 0.14), DC.furD)
+        add("pawB" .. s, Vector3.new(0.18, 0.1, 0.23), DC.furL, Enum.MeshType.Sphere)
     end
 end
 
 local function dogPose()
     if not DOG.model then return end
+    local S0 = dogS()
     local gait = DOG.gait
-    local sw = math.sin(DOG.phase) * gait * 0.8
-    local sw2 = math.cos(DOG.phase) * gait * 0.8
-    local sit = DOG.sitAmt
-    local lie = DOG.lieAmt
-    local sniff = DOG.sniffAmt
-    local roll = DOG.rollAmt
-    local look = DOG.lookAmt
-    local hop = math.abs(math.sin(os.clock() * 7)) * DOG.hopAmt * 0.35
+    local sit, lie, sniff, roll, look, hop = DOG.sitAmt, DOG.lieAmt, DOG.sniffAmt, DOG.rollAmt, DOG.lookAmt, DOG.hopAmt
 
-    local bob = math.abs(math.sin(DOG.phase * 2)) * gait * 0.05
+    local hopY = math.abs(math.sin(os.clock() * 7)) * hop * 0.3
+    local bob = math.abs(math.sin(DOG.phase * 2)) * gait * 0.045
     local breath = math.sin(os.clock() * 1.7) * 0.012
 
-    local base = CFrame.new(DOG.pos + Vector3.new(0, hop * DGS, 0))
+    local base = CFrame.new(DOG.pos + Vector3.new(0, hopY * S0, 0))
         * CFrame.Angles(0, DOG.facing, 0)
         * CFrame.Angles(0, 0, math.pi * roll)
 
-    local lift = -0.19 * sit - 0.28 * lie - 0.05 * sniff
-    local pitch = -0.3 * sit + 0.03 * lie + 0.22 * sniff
+    local lift = -0.18 * sit - 0.3 * lie - 0.04 * sniff
+    local pitch = -0.28 * sit + 0.02 * lie + 0.2 * sniff
 
-    local body = base * CFrame.new(0, (0.62 + lift + bob + breath) * DGS, 0) * CFrame.Angles(pitch, 0, 0)
-    local headPivot = body * CFrame.new(0, 0.06 * DGS, 0.5 * DGS)
-        * CFrame.Angles(-0.05 + DOG.headPitch + 0.55 * sniff, DOG.headTurn + math.sin(os.clock() * 3) * 0.25 * look, 0)
-    local head = headPivot * CFrame.new(0, 0.14 * DGS, 0.3 * DGS)
+    local body = base * CFrame.new(0, (0.62 + lift + bob + breath) * S0, 0) * CFrame.Angles(pitch, 0, 0)
+
+    local headPivot = body * CFrame.new(0, 0.05 * S0, 0.44 * S0)
+        * CFrame.Angles(-0.08 + DOG.headPitch + 0.5 * sniff, DOG.headTurn + math.sin(os.clock() * 3) * 0.2 * look, 0)
+    local head = headPivot * CFrame.new(0, 0.16 * S0, 0.28 * S0)
 
     local function put(name, cf)
         local p = DOG.parts[name]
         if p then p.CFrame = cf end
     end
 
-    put("body", body)
-    put("neck", body * CFrame.new(0, 0.06 * DGS, 0.5 * DGS))
-    put("collar", body * CFrame.new(0, 0.1 * DGS, 0.47 * DGS))
-    put("tag", body * CFrame.new(0, -0.06 * DGS, 0.54 * DGS))
+    put("chest", body * CFrame.new(0, 0, 0.2 * S0))
+    put("belly", body * CFrame.new(0, -0.04 * S0, 0))
+    put("rump", body * CFrame.new(0, 0, -0.26 * S0))
+    put("chestFur", body * CFrame.new(0, -0.13 * S0, 0.42 * S0))
+    put("backFur", body * CFrame.new(0, 0.16 * S0, -0.06 * S0))
+    put("neck", body * CFrame.new(0, 0.08 * S0, 0.42 * S0) * CFrame.Angles(pitch * 0.4, 0, 0))
+    put("collar", body * CFrame.new(0, 0.14 * S0, 0.4 * S0))
+    put("tag", body * CFrame.new(0, 0.01 * S0, 0.46 * S0))
+
     put("head", head)
-    put("snout", head * CFrame.new(0, -0.1 * DGS, 0.26 * DGS))
-    put("nose", head * CFrame.new(0, -0.05 * DGS, 0.43 * DGS))
-    put("mouth", head * CFrame.new(0, -0.19 * DGS, 0.3 * DGS))
-    put("earL", head * CFrame.new(-0.17 * DGS, 0.28 * DGS, 0) * CFrame.Angles(0, 0, 0.14 + lie * 0.3))
-    put("earR", head * CFrame.new(0.17 * DGS, 0.28 * DGS, 0) * CFrame.Angles(0, 0, -0.14 - lie * 0.3))
+    put("skull", head * CFrame.new(0, 0.11 * S0, -0.03 * S0))
+    put("cheekL", head * CFrame.new(-0.16 * S0, -0.08 * S0, 0.1 * S0))
+    put("cheekR", head * CFrame.new(0.16 * S0, -0.08 * S0, 0.1 * S0))
+    put("muzzle", head * CFrame.new(0, -0.11 * S0, 0.26 * S0))
+    put("bridge", head * CFrame.new(0, -0.02 * S0, 0.24 * S0))
+    put("nose", head * CFrame.new(0, -0.09 * S0, 0.44 * S0))
+    put("mouth", head * CFrame.new(0, -0.18 * S0, 0.3 * S0))
 
     local blink = DOG.blinkPulse > 0 and 1 or 0
-    local lidDrop = (blink * 0.1 + lie * 0.05) * DGS
-    put("eyeL", head * CFrame.new(-0.15 * DGS, 0.08 * DGS, 0.22 * DGS))
-    put("eyeR", head * CFrame.new(0.15 * DGS, 0.08 * DGS, 0.22 * DGS))
-    put("lidL", head * CFrame.new(-0.15 * DGS, (0.08 + 0.085) * DGS - lidDrop, 0.24 * DGS))
-    put("lidR", head * CFrame.new(0.15 * DGS, (0.08 + 0.085) * DGS - lidDrop, 0.24 * DGS))
+    local lid = (blink * 0.1 + lie * 0.05) * S0
+    put("eyeL", head * CFrame.new(-0.14 * S0, 0.05 * S0, 0.2 * S0))
+    put("eyeR", head * CFrame.new(0.14 * S0, 0.05 * S0, 0.2 * S0))
+    put("shineL", head * CFrame.new(-0.17 * S0, 0.08 * S0, 0.24 * S0))
+    put("shineR", head * CFrame.new(0.17 * S0, 0.08 * S0, 0.24 * S0))
+    put("lidL", head * CFrame.new(-0.14 * S0, 0.11 * S0 - lid, 0.21 * S0))
+    put("lidR", head * CFrame.new(0.14 * S0, 0.11 * S0 - lid, 0.21 * S0))
+    put("browL", head * CFrame.new(-0.13 * S0, 0.17 * S0, 0.18 * S0))
+    put("browR", head * CFrame.new(0.13 * S0, 0.17 * S0, 0.18 * S0))
 
-    local tongueOut = math.clamp(gait * 0.6 + lie * 0.35 + hop * 1.5, 0, 1)
+    local earSwing = math.sin(os.clock() * 4 + gait * 3) * (0.08 + gait * 0.12)
+    local earDrop = 0.18 + lie * 0.5
+    local eL = head * CFrame.new(-0.16 * S0, 0.16 * S0, -0.02 * S0) * CFrame.Angles(-0.1, 0, earDrop + earSwing)
+    put("earL1", eL * CFrame.new(0, 0.1 * S0, 0))
+    put("earL2", eL * CFrame.new(0, 0.24 * S0, 0) * CFrame.Angles(0.2, 0, 0.2))
+    local eR = head * CFrame.new(0.16 * S0, 0.16 * S0, -0.02 * S0) * CFrame.Angles(-0.1, 0, -earDrop - earSwing)
+    put("earR1", eR * CFrame.new(0, 0.1 * S0, 0))
+    put("earR2", eR * CFrame.new(0, 0.24 * S0, 0) * CFrame.Angles(0.2, 0, -0.2))
+
+    local tongueOut = math.clamp(gait * 0.5 + lie * 0.3 + hop * 1.4, 0, 1)
     local tongue = DOG.parts.tongue
     if tongue then
-        tongue.Transparency = 1 - tongueOut * 0.9
-        put("tongue", head * CFrame.new(0, -0.2 * DGS - tongueOut * 0.04, 0.34 * DGS + tongueOut * 0.07) * CFrame.Angles(0.4 * tongueOut, 0, 0))
+        tongue.Transparency = 1 - tongueOut * 0.92
+        put("tongue", head * CFrame.new(0, -0.19 * S0 - tongueOut * 0.05 * S0, 0.32 * S0 + tongueOut * 0.08 * S0) * CFrame.Angles(0.5 * tongueOut, 0, 0))
     end
 
-    local wag = math.sin(os.clock() * (5 + gait * 9 + hop * 6)) * (0.32 + gait * 0.4)
-    local t0 = body * CFrame.new(0, 0.14 * DGS, -0.47 * DGS) * CFrame.Angles(-1.0, wag, 0)
-    put("tail1", t0 * CFrame.new(0, 0.12 * DGS, 0))
-    put("tail2", t0 * CFrame.new(0, 0.26 * DGS, 0) * CFrame.Angles(wag * 0.4, 0, 0))
-    put("tail3", t0 * CFrame.new(0, 0.38 * DGS, 0) * CFrame.Angles(wag * 0.7, 0, 0))
+    local wag = math.sin(os.clock() * (5 + gait * 9 + hop * 6)) * (0.3 + gait * 0.35)
+    local t0 = body * CFrame.new(0, 0.12 * S0, -0.42 * S0) * CFrame.Angles(-0.95 + lie * 0.5, wag, 0)
+    put("tail1", t0 * CFrame.new(0, 0.1 * S0, 0))
+    put("tail2", t0 * CFrame.new(0, 0.22 * S0, 0) * CFrame.Angles(wag * 0.35, 0, 0))
+    put("tail3", t0 * CFrame.new(0, 0.33 * S0, 0) * CFrame.Angles(wag * 0.6, 0, 0))
+    put("tail4", t0 * CFrame.new(0, 0.43 * S0, 0) * CFrame.Angles(wag * 0.8, 0, 0))
 
-    local function leg(side, front, ang, extra)
-        local z = front and 0.32 * DGS or -0.32 * DGS
-        local x = (side == "L") and -0.19 * DGS or 0.19 * DGS
-        local pivot = body * CFrame.new(x, -0.26 * DGS, z)
-        local a = ang + (front and sw or sw2) * (1 - lie) + (extra or 0)
-        local cf = pivot * CFrame.Angles(a, 0, 0)
-        put((front and "legF" or "legB") .. side, cf * CFrame.new(0, -0.23 * DGS, 0))
-        put((front and "pawF" or "pawB") .. side, cf * CFrame.new(0, -0.46 * DGS, 0.02 * DGS))
+    local function leg(side, front, ph)
+        local x = (side == "L") and -0.2 or 0.2
+        local z = front and 0.36 or -0.36
+        local hip = body * CFrame.new(x * S0, -0.2 * S0, z * S0)
+        local s = math.sin(DOG.phase + ph)
+        local swing = s * gait * 0.6
+        local lift2 = math.max(0, s) * gait
+        local baseF = 0.05 * sit - 1.15 * lie
+        local baseB = -0.95 * sit + 1.05 * lie
+        local b0 = front and baseF or baseB
+        local up = hip * CFrame.Angles(b0 + swing, 0, 0)
+        local tag = front and "F" or "B"
+        put("legU" .. tag .. side, up * CFrame.new(0, -0.13 * S0, 0))
+        local kneeBend = -0.25 - lift2 * 0.9 + (front and 0.25 or -0.3) * (1 - lie)
+        local low = up * CFrame.new(0, -0.24 * S0, 0) * CFrame.Angles(kneeBend, 0, 0)
+        put("legL" .. tag .. side, low * CFrame.new(0, -0.11 * S0, 0))
+        put("paw" .. tag .. side, low * CFrame.new(0, -0.21 * S0, 0.02 * S0))
     end
 
-    local frontBase = -1.25 * lie + 0.05 * sit
-    local backBase = 1.15 * lie - 0.95 * sit
-    leg("L", true, frontBase, -0.35 * sniff)
-    leg("R", true, frontBase - 0.9 * lie + math.sin(os.clock() * 6) * 0.25 * lie, -0.35 * sniff)
-    leg("L", false, backBase)
-    leg("R", false, backBase)
+    leg("L", true, 0)
+    leg("R", true, math.pi)
+    leg("L", false, math.pi)
+    leg("R", false, 0)
 end
 
 local function groundAt(from)
@@ -2743,6 +2674,8 @@ local function dogStep(dt)
         return
     end
 
+    local sc = dogS()
+
     DOG.blinkT = DOG.blinkT - dt
     if DOG.blinkT <= 0 then
         DOG.blinkT = 1.6 + math.random() * 3.8
@@ -2759,14 +2692,14 @@ local function dogStep(dt)
     if idle then
         DOG.orbit = DOG.orbit + dt * (1.0 + DOG.spinBoost)
         local a = DOG.orbit
-        target = ppos + Vector3.new(math.cos(a), 0, math.sin(a)) * 2.5
+        target = ppos + Vector3.new(math.cos(a), 0, math.sin(a)) * (1.05 * sc)
         local tan = Vector3.new(-math.sin(a), 0, math.cos(a))
         DOG.facing = lerpAngle(DOG.facing, math.atan2(tan.X, tan.Z), math.clamp(dt * 7, 0, 1))
     else
-        local look = root.CFrame.LookVector
-        local flatLook = Vector3.new(look.X, 0, look.Z)
+        local look2 = root.CFrame.LookVector
+        local flatLook = Vector3.new(look2.X, 0, look2.Z)
         if flatLook.Magnitude < 0.05 then flatLook = Vector3.new(0, 0, 1) end
-        target = ppos - flatLook.Unit * 3.2
+        target = ppos - flatLook.Unit * (1.35 * sc)
     end
 
     local delta = target - DOG.pos
@@ -2794,7 +2727,6 @@ local function dogStep(dt)
     DOG.gait = DOG.gait + ((dist > 0.4 and 1 or 0) - DOG.gait) * math.clamp(dt * 6, 0, 1)
     DOG.phase = DOG.phase + dt * (4 + DOG.gait * 7)
 
-    -- AFK-действия
     if idle then
         DOG.nextAction = DOG.nextAction - dt
         if DOG.actionT > 0 then
@@ -2847,11 +2779,12 @@ local function setDog(on)
     DOG.on = on
     S.dogOn = on
     if on then
+        DOG.scale = S.dogSize or 1
         dogBuild()
         local char = LP.Character
         local root = char and char:FindFirstChild("HumanoidRootPart")
         if root then
-            DOG.pos = root.Position - root.CFrame.LookVector * 2.5
+            DOG.pos = root.Position - root.CFrame.LookVector * (1.35 * dogS())
             DOG.facing = math.atan2(root.CFrame.LookVector.X, root.CFrame.LookVector.Z)
         end
         DOG.idleT, DOG.gait, DOG.orbit = 0, 0, 0
@@ -2868,6 +2801,28 @@ local function setDog(on)
         DOG.folder, DOG.model = nil, nil
         table.clear(DOG.parts)
     end
+end
+
+local dogScaleTimer = nil
+
+local function dogRebuild()
+    if not DOG.on then return end
+    if DOG.model then pcall(function() DOG.model:Destroy() end) end
+    DOG.model = nil
+    table.clear(DOG.parts)
+    pcall(dogBuild)
+    pcall(dogPose)
+end
+
+local function setDogScale(v)
+    S.dogSize = math.clamp(v, 0.5, 3)
+    DOG.scale = S.dogSize
+    if not DOG.on then return end
+    if dogScaleTimer then pcall(task.cancel, dogScaleTimer) end
+    dogScaleTimer = task.delay(0.18, function()
+        dogScaleTimer = nil
+        pcall(dogRebuild)
+    end)
 end
 
 -- ============================== fps ==============================
@@ -3302,7 +3257,6 @@ local function watchChar(char)
     S.accHead = nil
     S.accHeadAt = 0
     S.idleT = 0
-    S.camS = nil
 
     enforce()
     for _, d in ipairs({ 0.2, 0.5, 0.9, 1.4, 2.2, 3.2 }) do
@@ -4427,15 +4381,6 @@ local function build()
         S.fovTarget = math.clamp(v, 40, 120)
         applyFov()
     end, 1)
-    row("Плавность камеры", S.camSmoothOn, function(v)
-        S.camSmoothOn = v
-        S.camS = nil
-        if v then status("плавность включена") else status("плавность выключена") end
-    end)
-    S.visSmooth = slider("Сила плавности", 0, 1, S.camSmooth, function(v)
-        S.camSmooth = v
-        if not S.camSmoothOn and v > 0 then S.camSmoothOn = true end
-    end, 0.05, function(v) return string.format("%.2f", v) end)
     section("ТРЕТЬЕ ЛИЦО")
     S.setThird = row("Третье лицо (X)", S.thirdPerson, function(v)
         applyThirdPerson(v)
@@ -4550,6 +4495,9 @@ local function build()
         pcall(setDog, v)
         if v then status("пёс прибежал") else status("пёс убежал") end
     end)
+    S.visDogSize = slider("Размер собаки", 0.5, 3, S.dogSize, function(v)
+        setDogScale(v)
+    end, 0.1, function(v) return string.format("%.1f", v) end)
 
     -- FPS
     S.panel = S.pages.fps
@@ -4649,7 +4597,6 @@ local function build()
         pcall(function() RunS:UnbindFromRenderStep("SleepDash") end)
         pcall(function() RunS:UnbindFromRenderStep("SleepSlide") end)
         pcall(function() RunS:UnbindFromRenderStep("SleepCap") end)
-        pcall(function() RunS:UnbindFromRenderStep("SleepCamSmooth") end)
         pcall(function() CAS:UnbindAction("SleepDash") end)
         if S.jumpBoost then pcall(applyJumpBoost, false) end
         if S.mouseSaved then
@@ -4767,12 +4714,6 @@ local function applyCfg()
         pcall(applyFov)
     end
 
-    if type(c.camSmooth) == "number" and S.visSmooth then
-        S.camSmooth = c.camSmooth
-        S.visSmooth(c.camSmooth)
-    end
-    if type(c.camSmoothOn) == "boolean" then S.camSmoothOn = c.camSmoothOn end
-
     if type(c.headless) == "boolean" and S.setHeadless then pcall(S.setHeadless, c.headless) end
     if type(c.korblox) == "boolean" and S.setKorR then pcall(S.setKorR, c.korblox) end
     if type(c.force) == "boolean" and S.setForce then pcall(S.setForce, c.force) end
@@ -4813,6 +4754,11 @@ local function applyCfg()
     if type(c.headSize) == "number" and S.visHeadSize then
         S.headSize = c.headSize
         S.visHeadSize(c.headSize)
+    end
+
+    if type(c.dogSize) == "number" then
+        S.dogSize = math.clamp(c.dogSize, 0.5, 3)
+        if S.visDogSize then S.visDogSize(S.dogSize) end
     end
     if c.dogOn == true then pcall(setDog, true) end
 
