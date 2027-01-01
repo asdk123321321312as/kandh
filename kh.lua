@@ -1,4 +1,4 @@
--- Sleepscript
+-- Sleepscript хуй уу
 
 print("[Sleep] старт")
 
@@ -134,11 +134,9 @@ local S = {
     trailOn = false, trailMode = "neon", trailWidth = 1, trailLife = 0.45,
     trail = nil, trailAtt = {}, trailRainbow = 0,
 
-    headMode = "off", headSize = 1,
+    headMode = "off", headSize = 1.6,
 
-    vigOn = false, vigPower = 0.55, vigColor = Color3.fromRGB(0, 0, 0), vigFrame = nil, vigParts = {},
-
-    camSmooth = 0.4, camSmoothOn = true, camS = nil, camBound = false,
+    camSmooth = 0.45, camSmoothOn = true, camS = nil, camBound = false,
 
     dogOn = false, idleT = 0,
 
@@ -157,7 +155,7 @@ local S = {
 
     visOffset = nil, visAlpha = nil, visSpeed = nil, visDashDist = nil, visDashCool = nil,
     visJump = nil, visFov = nil, visCap = nil, paintMode = nil,
-    visLandN = nil, visTrailW = nil, visTrailL = nil, visHeadSize = nil, visVig = nil, visSmooth = nil,
+    visLandN = nil, visTrailW = nil, visTrailL = nil, visHeadSize = nil, visSmooth = nil, visCircSize = nil,
 
     cfg = nil,
 
@@ -266,15 +264,13 @@ local function saveNow()
         landMode = S.landMode,
         landCount = S.landCount,
         circleMode = S.circleMode,
+        circleSize = S.circleSize,
         trailOn = S.trailOn,
         trailMode = S.trailMode,
         trailWidth = S.trailWidth,
         trailLife = S.trailLife,
         headMode = S.headMode,
         headSize = S.headSize,
-        vigOn = S.vigOn,
-        vigPower = S.vigPower,
-        vigColor = { S.vigColor.R, S.vigColor.G, S.vigColor.B },
         camSmooth = S.camSmooth,
         camSmoothOn = S.camSmoothOn,
         dogOn = S.dogOn,
@@ -1625,7 +1621,7 @@ local function camSmoothStep(dt)
         S.camS = target
         return
     end
-    local a = 1 - math.exp(-dt * (3 + S.camSmooth * 26))
+    local a = 1 - math.exp(-dt * (14 + S.camSmooth * 46))
     S.camS = S.camS:Lerp(target, a)
     cam.CFrame = S.camS
 end
@@ -2433,10 +2429,10 @@ local function headBuild(mode)
     HEAD.folder.Name = "SleepHeadFx"
     HEAD.folder.Parent = WS
 
-    local k = S.headSize or 1
+    local k = S.headSize or 1.6
 
     if mode == "rainbow" or mode == "neon" or mode == "double" or mode == "void" then
-        local count = mode == "double" and 18 or 22
+        local count = mode == "double" and 22 or 28
         for i = 0, count - 1 do
             local col
             if mode == "rainbow" then
@@ -2446,32 +2442,32 @@ local function headBuild(mode)
             else
                 col = ACCENT
             end
-            headPart(Vector3.new(0.1 * k, 0.05 * k, 0.28 * k), col)
+            headPart(Vector3.new(0.15 * k, 0.07 * k, 0.42 * k), col)
         end
         if mode == "double" then
-            for i = 0, 14 do
-                headPart(Vector3.new(0.08 * k, 0.05 * k, 0.2 * k), ACCENT2)
+            for i = 0, 18 do
+                headPart(Vector3.new(0.12 * k, 0.07 * k, 0.3 * k), ACCENT2)
             end
         end
     elseif mode == "halo" then
-        for i = 0, 26 do
-            headPart(Vector3.new(0.09 * k, 0.05 * k, 0.24 * k), Color3.fromRGB(255, 225, 120))
+        for i = 0, 30 do
+            headPart(Vector3.new(0.14 * k, 0.07 * k, 0.36 * k), Color3.fromRGB(255, 225, 120))
         end
     elseif mode == "crown" then
-        for i = 0, 15 do
-            headPart(Vector3.new(0.11 * k, 0.07 * k, 0.2 * k), Color3.fromRGB(255, 200, 70))
+        for i = 0, 18 do
+            headPart(Vector3.new(0.16 * k, 0.1 * k, 0.3 * k), Color3.fromRGB(255, 200, 70))
         end
         for i = 0, 5 do
-            local s = headPart(Vector3.new(0.11 * k, 0.34 * k, 0.11 * k), Color3.fromRGB(255, 240, 160), Enum.MeshType.Sphere)
+            local s = headPart(Vector3.new(0.16 * k, 0.5 * k, 0.16 * k), Color3.fromRGB(255, 240, 160), Enum.MeshType.Sphere)
             s:SetAttribute("Spike", true)
         end
     elseif mode == "stars" then
-        for i = 0, 5 do
-            headPart(Vector3.new(0.14 * k, 0.14 * k, 0.14 * k), Color3.fromHSV(i / 6, 0.8, 1), Enum.MeshType.Sphere)
+        for i = 0, 6 do
+            headPart(Vector3.new(0.22 * k, 0.22 * k, 0.22 * k), Color3.fromHSV(i / 7, 0.8, 1), Enum.MeshType.Sphere)
         end
     elseif mode == "spikes" then
-        for i = 0, 7 do
-            headPart(Vector3.new(0.1 * k, 0.36 * k, 0.1 * k), ACCENT2, Enum.MeshType.Sphere)
+        for i = 0, 9 do
+            headPart(Vector3.new(0.16 * k, 0.52 * k, 0.16 * k), ACCENT2, Enum.MeshType.Sphere)
         end
     end
 end
@@ -2486,24 +2482,24 @@ local function headStep(dt)
     if not head then return end
 
     HEAD.spin = HEAD.spin + dt * 1.4
-    local bob = math.sin(os.clock() * 2.2) * 0.05
-    local base = head.CFrame * CFrame.new(0, head.Size.Y * 0.72 + 0.5 + bob, 0) * CFrame.Angles(0, HEAD.spin, 0)
-    local k = S.headSize or 1
+    local k = S.headSize or 1.6
+    local bob = math.sin(os.clock() * 2.2) * 0.05 * k
+    local base = head.CFrame * CFrame.new(0, head.Size.Y * 0.72 + 0.55 * k + bob, 0) * CFrame.Angles(0, HEAD.spin, 0)
     local n = #HEAD.parts
     for i = 1, n do
         local it = HEAD.parts[i]
         if it.p.Parent then
             if not it.p.Anchored then it.p.Anchored = true end
             local a = (i / n) * math.pi * 2
-            local r = 0.5 * k
+            local r = 0.8 * k
             local y = 0
-            if HEAD.mode == "double" and i > 18 then
-                r = 0.32 * k
-                y = -0.16 * k
+            if HEAD.mode == "double" and i > 22 then
+                r = 0.5 * k
+                y = -0.24 * k
             elseif HEAD.mode == "stars" then
-                y = math.sin(os.clock() * 2 + i) * 0.14 * k
+                y = math.sin(os.clock() * 2 + i) * 0.2 * k
             elseif HEAD.mode == "crown" and it.p:GetAttribute("Spike") then
-                it.p.CFrame = base * CFrame.new(math.cos(a) * 0.44 * k, 0.16 * k, math.sin(a) * 0.44 * k)
+                it.p.CFrame = base * CFrame.new(math.cos(a) * 0.7 * k, 0.22 * k, math.sin(a) * 0.7 * k)
                 continue
             end
             it.p.CFrame = base * CFrame.new(math.cos(a) * r, y, math.sin(a) * r) * CFrame.Angles(0, a + math.pi / 2, 0)
@@ -2537,103 +2533,27 @@ task.spawn(function()
     end
 end)
 
--- ============================== виньетка ==============================
-
-local function vigBuild()
-    if S.vigFrame then return end
-    local f = Instance.new("Frame")
-    f.Name = "SleepVignette"
-    f.Size = UDim2.fromScale(1, 1)
-    f.BackgroundTransparency = 1
-    f.BorderSizePixel = 0
-    f.ZIndex = 4
-    f.Visible = false
-    f.Parent = S.gui
-    S.vigFrame = f
-    table.clear(S.vigParts)
-
-    local function band(name, size, pos, rot, main)
-        local b = Instance.new("Frame")
-        b.Name = name
-        b.Size = size
-        b.Position = pos
-        b.BackgroundColor3 = S.vigColor
-        b.BorderSizePixel = 0
-        b.BackgroundTransparency = 0
-        b.ZIndex = 4
-        b.Parent = f
-        local g = Instance.new("UIGradient")
-        g.Rotation = rot
-        g.Transparency = NumberSequence.new({
-            NumberSequenceKeypoint.new(0, 0),
-            NumberSequenceKeypoint.new(0.45, 0.55),
-            NumberSequenceKeypoint.new(1, 1),
-        })
-        g.Parent = b
-        table.insert(S.vigParts, { f = b, main = main })
-        return b
-    end
-
-    band("l", UDim2.fromScale(0.3, 1), UDim2.fromScale(0, 0), 0, true)
-    band("r", UDim2.fromScale(0.3, 1), UDim2.fromScale(0.7, 0), 180, true)
-    band("t", UDim2.fromScale(1, 0.16), UDim2.fromScale(0, 0), 90, false)
-    band("b", UDim2.fromScale(1, 0.16), UDim2.fromScale(0, 0.84), 270, false)
-
-    local haze = Instance.new("Frame")
-    haze.Name = "haze"
-    haze.Size = UDim2.fromScale(1, 1)
-    haze.BackgroundColor3 = S.vigColor
-    haze.BackgroundTransparency = 0.86
-    haze.BorderSizePixel = 0
-    haze.ZIndex = 3
-    haze.Parent = f
-    table.insert(S.vigParts, { f = haze, main = false, haze = true })
-end
-
-local function vigApply()
-    if not S.vigFrame then return end
-    for _, it in ipairs(S.vigParts) do
-        if it.haze then
-            it.f.BackgroundTransparency = 1 - S.vigPower * 0.18
-            it.f.BackgroundColor3 = S.vigColor
-        else
-            it.f.BackgroundColor3 = S.vigColor
-            it.f.BackgroundTransparency = 1 - S.vigPower * (it.main and 1 or 0.65)
-        end
-    end
-end
-
-local function setVig(on)
-    S.vigOn = on
-    vigBuild()
-    if not S.vigFrame then return end
-    if on then
-        S.vigFrame.Visible = true
-        vigApply()
-    else
-        S.vigFrame.Visible = false
-    end
-end
-
 -- ============================== питомец ==============================
 
-local DGS = 1.7
+local DGS = 1.6
 
 local DOG = {
     on = false, model = nil, folder = nil, parts = {},
     pos = Vector3.new(0, 0, 0), facing = 0, phase = 0, gait = 0,
     orbit = 0, headTurn = 0, headPitch = 0,
-    idleT = 0, conn = nil, blinkT = 2, blinkPulse = 0, happy = 0.4,
+    idleT = 0, conn = nil, blinkT = 2, blinkPulse = 0,
+    sitAmt = 0, lieAmt = 0, sniffAmt = 0, rollAmt = 0, lookAmt = 0, hopAmt = 0,
+    action = "none", actionT = 0, nextAction = 2, spinBoost = 0,
 }
 
 local DC = {
-    fur  = Color3.fromRGB(236, 233, 226),
-    furD = Color3.fromRGB(200, 194, 184),
-    dark = Color3.fromRGB(28, 26, 26),
-    eye  = Color3.fromRGB(24, 22, 22),
-    collar = Color3.fromRGB(212, 58, 62),
-    gold = Color3.fromRGB(238, 196, 78),
-    pink = Color3.fromRGB(240, 140, 160),
+    fur  = Color3.fromRGB(238, 235, 228),
+    furD = Color3.fromRGB(202, 196, 186),
+    dark = Color3.fromRGB(26, 24, 24),
+    eye  = Color3.fromRGB(22, 20, 20),
+    collar = Color3.fromRGB(214, 58, 62),
+    gold = Color3.fromRGB(240, 198, 80),
+    pink = Color3.fromRGB(242, 142, 162),
 }
 
 local function lerpAngle(a, b, t)
@@ -2674,11 +2594,10 @@ local function dogBuild()
         return p
     end
 
-    add("body", Vector3.new(0.62, 0.56, 1.2), DC.fur)
-    add("chest", Vector3.new(0.58, 0.52, 0.36), DC.fur)
-    add("rump", Vector3.new(0.56, 0.5, 0.32), DC.furD)
-    add("head", Vector3.new(0.52, 0.5, 0.5), DC.fur)
-    add("snout", Vector3.new(0.3, 0.24, 0.32), DC.furD)
+    add("body", Vector3.new(0.6, 0.54, 1.0), DC.fur)
+    add("neck", Vector3.new(0.34, 0.36, 0.24), DC.fur)
+    add("head", Vector3.new(0.5, 0.5, 0.5), DC.fur)
+    add("snout", Vector3.new(0.3, 0.24, 0.3), DC.furD)
     add("nose", Vector3.new(0.17, 0.13, 0.1), DC.dark)
     add("eyeL", Vector3.new(0.11, 0.11, 0.06), DC.eye)
     add("eyeR", Vector3.new(0.11, 0.11, 0.06), DC.eye)
@@ -2688,11 +2607,11 @@ local function dogBuild()
     add("tongue", Vector3.new(0.14, 0.04, 0.2), DC.pink)
     add("earL", Vector3.new(0.16, 0.24, 0.1), DC.furD, true)
     add("earR", Vector3.new(0.16, 0.24, 0.1), DC.furD, true)
-    add("collar", Vector3.new(0.62, 0.13, 0.15), DC.collar)
-    add("tag", Vector3.new(0.13, 0.13, 0.06), DC.gold)
-    add("tail1", Vector3.new(0.15, 0.28, 0.15), DC.fur)
-    add("tail2", Vector3.new(0.13, 0.24, 0.13), DC.fur)
-    add("tail3", Vector3.new(0.11, 0.18, 0.11), DC.furD)
+    add("collar", Vector3.new(0.64, 0.12, 0.12), DC.collar)
+    add("tag", Vector3.new(0.12, 0.12, 0.05), DC.gold)
+    add("tail1", Vector3.new(0.15, 0.26, 0.15), DC.fur)
+    add("tail2", Vector3.new(0.13, 0.22, 0.13), DC.fur)
+    add("tail3", Vector3.new(0.11, 0.17, 0.11), DC.furD)
     for _, s in ipairs({ "L", "R" }) do
         add("legF" .. s, Vector3.new(0.16, 0.48, 0.16), DC.fur)
         add("pawF" .. s, Vector3.new(0.18, 0.1, 0.22), DC.furD)
@@ -2703,16 +2622,30 @@ end
 
 local function dogPose()
     if not DOG.model then return end
-    local base = CFrame.new(DOG.pos) * CFrame.Angles(0, DOG.facing, 0)
     local gait = DOG.gait
     local sw = math.sin(DOG.phase) * gait * 0.8
     local sw2 = math.cos(DOG.phase) * gait * 0.8
+    local sit = DOG.sitAmt
+    local lie = DOG.lieAmt
+    local sniff = DOG.sniffAmt
+    local roll = DOG.rollAmt
+    local look = DOG.lookAmt
+    local hop = math.abs(math.sin(os.clock() * 7)) * DOG.hopAmt * 0.35
+
     local bob = math.abs(math.sin(DOG.phase * 2)) * gait * 0.05
     local breath = math.sin(os.clock() * 1.7) * 0.012
-    local beg = 0
 
-    local body = base * CFrame.new(0, (0.63 + bob + breath) * DGS, 0)
-    local head = body * CFrame.new(0, 0.27 * DGS, 0.68 * DGS) * CFrame.Angles(-0.08 + DOG.headPitch, DOG.headTurn, 0)
+    local base = CFrame.new(DOG.pos + Vector3.new(0, hop * DGS, 0))
+        * CFrame.Angles(0, DOG.facing, 0)
+        * CFrame.Angles(0, 0, math.pi * roll)
+
+    local lift = -0.19 * sit - 0.28 * lie - 0.05 * sniff
+    local pitch = -0.3 * sit + 0.03 * lie + 0.22 * sniff
+
+    local body = base * CFrame.new(0, (0.62 + lift + bob + breath) * DGS, 0) * CFrame.Angles(pitch, 0, 0)
+    local headPivot = body * CFrame.new(0, 0.06 * DGS, 0.5 * DGS)
+        * CFrame.Angles(-0.05 + DOG.headPitch + 0.55 * sniff, DOG.headTurn + math.sin(os.clock() * 3) * 0.25 * look, 0)
+    local head = headPivot * CFrame.new(0, 0.14 * DGS, 0.3 * DGS)
 
     local function put(name, cf)
         local p = DOG.parts[name]
@@ -2720,60 +2653,82 @@ local function dogPose()
     end
 
     put("body", body)
-    put("chest", body * CFrame.new(0, 0.01 * DGS, 0.46 * DGS))
-    put("rump", body * CFrame.new(0, 0.01 * DGS, -0.46 * DGS))
-    put("collar", body * CFrame.new(0, 0.11 * DGS, 0.38 * DGS))
-    put("tag", body * CFrame.new(0, -0.03 * DGS, 0.5 * DGS))
+    put("neck", body * CFrame.new(0, 0.06 * DGS, 0.5 * DGS))
+    put("collar", body * CFrame.new(0, 0.1 * DGS, 0.47 * DGS))
+    put("tag", body * CFrame.new(0, -0.06 * DGS, 0.54 * DGS))
     put("head", head)
-    put("snout", head * CFrame.new(0, -0.1 * DGS, 0.34 * DGS))
-    put("nose", head * CFrame.new(0, -0.05 * DGS, 0.51 * DGS))
-    put("mouth", head * CFrame.new(0, -0.19 * DGS, 0.42 * DGS))
-    put("earL", head * CFrame.new(-0.17 * DGS, 0.28 * DGS, -0.02 * DGS) * CFrame.Angles(0, 0, 0.14))
-    put("earR", head * CFrame.new(0.17 * DGS, 0.28 * DGS, -0.02 * DGS) * CFrame.Angles(0, 0, -0.14))
+    put("snout", head * CFrame.new(0, -0.1 * DGS, 0.26 * DGS))
+    put("nose", head * CFrame.new(0, -0.05 * DGS, 0.43 * DGS))
+    put("mouth", head * CFrame.new(0, -0.19 * DGS, 0.3 * DGS))
+    put("earL", head * CFrame.new(-0.17 * DGS, 0.28 * DGS, 0) * CFrame.Angles(0, 0, 0.14 + lie * 0.3))
+    put("earR", head * CFrame.new(0.17 * DGS, 0.28 * DGS, 0) * CFrame.Angles(0, 0, -0.14 - lie * 0.3))
 
     local blink = DOG.blinkPulse > 0 and 1 or 0
-    local lidDrop = (blink * 0.1 + DOG.happy * 0.05) * DGS
-    put("eyeL", head * CFrame.new(-0.15 * DGS, 0.05 * DGS, 0.25 * DGS))
-    put("eyeR", head * CFrame.new(0.15 * DGS, 0.05 * DGS, 0.25 * DGS))
-    put("lidL", head * CFrame.new(-0.15 * DGS, (0.05 + 0.085) * DGS - lidDrop, 0.27 * DGS))
-    put("lidR", head * CFrame.new(0.15 * DGS, (0.05 + 0.085) * DGS - lidDrop, 0.27 * DGS))
+    local lidDrop = (blink * 0.1 + lie * 0.05) * DGS
+    put("eyeL", head * CFrame.new(-0.15 * DGS, 0.08 * DGS, 0.22 * DGS))
+    put("eyeR", head * CFrame.new(0.15 * DGS, 0.08 * DGS, 0.22 * DGS))
+    put("lidL", head * CFrame.new(-0.15 * DGS, (0.08 + 0.085) * DGS - lidDrop, 0.24 * DGS))
+    put("lidR", head * CFrame.new(0.15 * DGS, (0.08 + 0.085) * DGS - lidDrop, 0.24 * DGS))
 
-    local tongueOut = math.clamp(DOG.happy, 0, 1)
+    local tongueOut = math.clamp(gait * 0.6 + lie * 0.35 + hop * 1.5, 0, 1)
     local tongue = DOG.parts.tongue
     if tongue then
-        tongue.Transparency = 1 - tongueOut * 0.85
-        put("tongue", head * CFrame.new(0, -0.2 * DGS - tongueOut * 0.04, 0.46 * DGS + tongueOut * 0.07) * CFrame.Angles(0.4 * tongueOut, 0, 0))
+        tongue.Transparency = 1 - tongueOut * 0.9
+        put("tongue", head * CFrame.new(0, -0.2 * DGS - tongueOut * 0.04, 0.34 * DGS + tongueOut * 0.07) * CFrame.Angles(0.4 * tongueOut, 0, 0))
     end
 
-    local wag = math.sin(os.clock() * (5 + gait * 9)) * (0.32 + gait * 0.4)
-    local t0 = body * CFrame.new(0, 0.14 * DGS, -0.55 * DGS) * CFrame.Angles(-1.0, wag, 0)
-    put("tail1", t0 * CFrame.new(0, 0.13 * DGS, 0))
-    put("tail2", t0 * CFrame.new(0, 0.28 * DGS, 0) * CFrame.Angles(wag * 0.4, 0, 0))
-    put("tail3", t0 * CFrame.new(0, 0.41 * DGS, 0) * CFrame.Angles(wag * 0.7, 0, 0))
+    local wag = math.sin(os.clock() * (5 + gait * 9 + hop * 6)) * (0.32 + gait * 0.4)
+    local t0 = body * CFrame.new(0, 0.14 * DGS, -0.47 * DGS) * CFrame.Angles(-1.0, wag, 0)
+    put("tail1", t0 * CFrame.new(0, 0.12 * DGS, 0))
+    put("tail2", t0 * CFrame.new(0, 0.26 * DGS, 0) * CFrame.Angles(wag * 0.4, 0, 0))
+    put("tail3", t0 * CFrame.new(0, 0.38 * DGS, 0) * CFrame.Angles(wag * 0.7, 0, 0))
 
-    local function leg(side, front, ang)
-        local z = front and 0.36 * DGS or -0.36 * DGS
+    local function leg(side, front, ang, extra)
+        local z = front and 0.32 * DGS or -0.32 * DGS
         local x = (side == "L") and -0.19 * DGS or 0.19 * DGS
-        local pivot = body * CFrame.new(x, -0.27 * DGS, z)
-        local a = ang + (front and sw or sw2)
+        local pivot = body * CFrame.new(x, -0.26 * DGS, z)
+        local a = ang + (front and sw or sw2) * (1 - lie) + (extra or 0)
         local cf = pivot * CFrame.Angles(a, 0, 0)
-        put((front and "legF" or "legB") .. side, cf * CFrame.new(0, -0.24 * DGS, 0))
-        put((front and "pawF" or "pawB") .. side, cf * CFrame.new(0, -0.48 * DGS, 0.02 * DGS))
+        put((front and "legF" or "legB") .. side, cf * CFrame.new(0, -0.23 * DGS, 0))
+        put((front and "pawF" or "pawB") .. side, cf * CFrame.new(0, -0.46 * DGS, 0.02 * DGS))
     end
 
-    leg("L", true, 0)
-    leg("R", true, -1.15 * beg + math.sin(os.clock() * 9) * 0.14 * beg)
-    leg("L", false, 0)
-    leg("R", false, 0)
+    local frontBase = -1.25 * lie + 0.05 * sit
+    local backBase = 1.15 * lie - 0.95 * sit
+    leg("L", true, frontBase, -0.35 * sniff)
+    leg("R", true, frontBase - 0.9 * lie + math.sin(os.clock() * 6) * 0.25 * lie, -0.35 * sniff)
+    leg("L", false, backBase)
+    leg("R", false, backBase)
 end
 
 local function groundAt(from)
     local params = RaycastParams.new()
     params.FilterType = Enum.RaycastFilterType.Exclude
     params.FilterDescendantsInstances = { DOG.folder, LP.Character }
-    local hit = WS:Raycast(from + Vector3.new(0, 5, 0), Vector3.new(0, -18, 0), params)
+    local hit = WS:Raycast(from + Vector3.new(0, 5, 0), Vector3.new(0, -20, 0), params)
     if hit then return hit.Position.Y end
     return nil
+end
+
+local ACTIONS = {
+    { k = "sit",   w = 3 },
+    { k = "lie",   w = 3 },
+    { k = "sniff", w = 3 },
+    { k = "look",  w = 3 },
+    { k = "roll",  w = 2 },
+    { k = "spin",  w = 2 },
+    { k = "hop",   w = 2 },
+}
+
+local function pickAction()
+    local total = 0
+    for _, a in ipairs(ACTIONS) do total = total + a.w end
+    local r = math.random() * total
+    for _, a in ipairs(ACTIONS) do
+        r = r - a.w
+        if r <= 0 then return a.k end
+    end
+    return "sit"
 end
 
 local function dogStep(dt)
@@ -2802,11 +2757,11 @@ local function dogStep(dt)
 
     local target
     if idle then
-        DOG.orbit = DOG.orbit + dt * 1.15
+        DOG.orbit = DOG.orbit + dt * (1.0 + DOG.spinBoost)
         local a = DOG.orbit
-        target = ppos + Vector3.new(math.cos(a), 0, math.sin(a)) * 2.4
+        target = ppos + Vector3.new(math.cos(a), 0, math.sin(a)) * 2.5
         local tan = Vector3.new(-math.sin(a), 0, math.cos(a))
-        DOG.facing = lerpAngle(DOG.facing, math.atan2(tan.X, tan.Z), math.clamp(dt * 6, 0, 1))
+        DOG.facing = lerpAngle(DOG.facing, math.atan2(tan.X, tan.Z), math.clamp(dt * 7, 0, 1))
     else
         local look = root.CFrame.LookVector
         local flatLook = Vector3.new(look.X, 0, look.Z)
@@ -2817,28 +2772,70 @@ local function dogStep(dt)
     local delta = target - DOG.pos
     local flat = Vector3.new(delta.X, 0, delta.Z)
     local dist = flat.Magnitude
+    local vertical = math.abs(target.Y - DOG.pos.Y)
 
-    if dist > 9 or (ppos - DOG.pos).Magnitude > 40 then
+    if dist > 26 or vertical > 18 then
         DOG.pos = Vector3.new(target.X, DOG.pos.Y, target.Z)
         DOG.gait = 0
-    elseif dist > 0.5 then
+    elseif dist > 0.4 then
         local dir = flat.Unit
-        local spd = idle and 4.6 or math.min(34, 6 + dist * 2.2)
+        local spd
+        if idle then
+            spd = 4.4
+        else
+            spd = math.clamp(9 + dist * 3.4, 12, 62)
+        end
         DOG.pos = DOG.pos + dir * math.min(dist, spd * dt)
         if not idle then
-            DOG.facing = lerpAngle(DOG.facing, math.atan2(dir.X, dir.Z), math.clamp(dt * 9, 0, 1))
+            DOG.facing = lerpAngle(DOG.facing, math.atan2(dir.X, dir.Z), math.clamp(dt * 10, 0, 1))
         end
     end
 
-    DOG.gait = DOG.gait + ((dist > 0.5 and 1 or 0) - DOG.gait) * math.clamp(dt * 6, 0, 1)
+    DOG.gait = DOG.gait + ((dist > 0.4 and 1 or 0) - DOG.gait) * math.clamp(dt * 6, 0, 1)
     DOG.phase = DOG.phase + dt * (4 + DOG.gait * 7)
-    DOG.happy = 0.45 + math.sin(os.clock() * 0.9) * 0.35
 
-    local lookTo = ppos - DOG.pos
-    local ang = math.atan2(lookTo.X, lookTo.Z) - DOG.facing
-    ang = (ang + math.pi) % (math.pi * 2) - math.pi
-    DOG.headTurn = DOG.headTurn + (math.clamp(ang, -0.8, 0.8) - DOG.headTurn) * math.clamp(dt * 4, 0, 1)
-    DOG.headPitch = DOG.headPitch + ((0.1 - DOG.headPitch)) * math.clamp(dt * 2, 0, 1)
+    -- AFK-действия
+    if idle then
+        DOG.nextAction = DOG.nextAction - dt
+        if DOG.actionT > 0 then
+            DOG.actionT = DOG.actionT - dt
+            if DOG.actionT <= 0 then
+                DOG.action = "none"
+                DOG.nextAction = 0.9 + math.random() * 1.4
+            end
+        elseif DOG.nextAction <= 0 then
+            DOG.action = pickAction()
+            DOG.actionT = 2 + math.random() * 2.6
+            DOG.nextAction = 0
+        end
+    else
+        DOG.action = "none"
+        DOG.actionT = 0
+        DOG.nextAction = 1.2
+    end
+
+    local act = idle and DOG.action or "none"
+    local function to(cur, want, speed)
+        return cur + (want - cur) * math.clamp(dt * (speed or 3), 0, 1)
+    end
+    DOG.sitAmt = to(DOG.sitAmt, (act == "sit" or act == "look") and 1 or 0)
+    DOG.lieAmt = to(DOG.lieAmt, (act == "lie" or act == "roll") and 1 or 0, 2.2)
+    DOG.sniffAmt = to(DOG.sniffAmt, (act == "sniff") and 1 or 0, 4)
+    DOG.rollAmt = to(DOG.rollAmt, (act == "roll") and 1 or 0, 3)
+    DOG.lookAmt = to(DOG.lookAmt, (act == "look") and 1 or 0, 3)
+    DOG.hopAmt = to(DOG.hopAmt, (act == "hop") and 1 or 0, 5)
+    DOG.spinBoost = to(DOG.spinBoost, (act == "spin") and 2.6 or 0, 3)
+
+    if idle and act ~= "none" then
+        local toP = ppos - DOG.pos
+        local ang = math.atan2(toP.X, toP.Z) - DOG.facing
+        ang = (ang + math.pi) % (math.pi * 2) - math.pi
+        DOG.headTurn = DOG.headTurn + (math.clamp(ang, -0.7, 0.7) - DOG.headTurn) * math.clamp(dt * 4, 0, 1)
+        DOG.headPitch = DOG.headPitch + ((0.12 - DOG.headPitch)) * math.clamp(dt * 2, 0, 1)
+    else
+        DOG.headTurn = DOG.headTurn * (1 - math.clamp(dt * 4, 0, 1))
+        DOG.headPitch = DOG.headPitch * (1 - math.clamp(dt * 3, 0, 1))
+    end
 
     local gy = groundAt(root.Position) or groundAt(DOG.pos) or (root.Position.Y - root.Size.Y / 2)
     DOG.pos = Vector3.new(DOG.pos.X, gy + 0.02, DOG.pos.Z)
@@ -2858,6 +2855,8 @@ local function setDog(on)
             DOG.facing = math.atan2(root.CFrame.LookVector.X, root.CFrame.LookVector.Z)
         end
         DOG.idleT, DOG.gait, DOG.orbit = 0, 0, 0
+        DOG.sitAmt, DOG.lieAmt, DOG.sniffAmt, DOG.rollAmt, DOG.lookAmt, DOG.hopAmt = 0, 0, 0, 0, 0, 0
+        DOG.action, DOG.actionT, DOG.nextAction = "none", 0, 2
         pcall(dogPose)
         if not DOG.conn then
             DOG.conn = RunS.RenderStepped:Connect(function(dt) pcall(dogStep, dt) end)
@@ -3424,9 +3423,9 @@ end))
 
 -- ============================== меню ==============================
 
-local W_SHELL = 528
-local H_SHELL = 336
-local SIDE = 98
+local W_SHELL = 566
+local H_SHELL = 392
+local SIDE = 106
 
 local function create(cls, props, parent)
     local o = Instance.new(cls)
@@ -3517,7 +3516,7 @@ end
 
 local function section(text)
     local f = create("Frame", {
-        Size = UDim2.new(1, -2, 0, 14),
+        Size = UDim2.new(1, -2, 0, 18),
         BackgroundTransparency = 1,
         ZIndex = 7,
     }, S.panel)
@@ -3527,7 +3526,7 @@ local function section(text)
         AutomaticSize = Enum.AutomaticSize.X,
         BackgroundTransparency = 1,
         Font = Enum.Font.GothamBold,
-        TextSize = 9,
+        TextSize = 10,
         TextColor3 = SUB,
         TextXAlignment = Enum.TextXAlignment.Left,
         Text = text,
@@ -3551,14 +3550,14 @@ end
 
 local function row(text, default, cb, h)
     local r = create("Frame", {
-        Size = UDim2.new(1, -2, 0, h or 32),
+        Size = UDim2.new(1, -2, 0, h or 38),
         BackgroundColor3 = ROW,
         BackgroundTransparency = 0.14,
         BorderSizePixel = 0,
         ClipsDescendants = true,
         ZIndex = 7,
     }, S.panel)
-    corner(r, 9)
+    corner(r, 10)
     local sc = Instance.new("UIScale", r)
 
     local sheen = create("Frame", {
@@ -3570,8 +3569,8 @@ local function row(text, default, cb, h)
     }, r)
 
     create("TextLabel", {
-        Size = UDim2.new(1, -64, 1, 0),
-        Position = UDim2.fromOffset(11, 0),
+        Size = UDim2.new(1, -70, 1, 0),
+        Position = UDim2.fromOffset(13, 0),
         BackgroundTransparency = 1,
         Font = Enum.Font.Gotham,
         TextSize = 12,
@@ -3582,7 +3581,7 @@ local function row(text, default, cb, h)
 
     local t = create("Frame", {
         Size = UDim2.fromOffset(42, 22),
-        Position = UDim2.new(1, -52, 0.5, -11),
+        Position = UDim2.new(1, -55, 0.5, -11),
         BackgroundColor3 = OFF,
         BorderSizePixel = 0,
     }, r)
@@ -3642,14 +3641,14 @@ end
 
 local function button(text, cb, highlight)
     local r = create("Frame", {
-        Size = UDim2.new(1, -2, 0, 27),
+        Size = UDim2.new(1, -2, 0, 34),
         BackgroundColor3 = ROW,
         BackgroundTransparency = 0.14,
         BorderSizePixel = 0,
         ClipsDescendants = true,
         ZIndex = 7,
     }, S.panel)
-    corner(r, 9)
+    corner(r, 10)
     local sc = Instance.new("UIScale", r)
 
     local col = TEXT
@@ -3659,7 +3658,7 @@ local function button(text, cb, highlight)
         Size = UDim2.fromScale(1, 1),
         BackgroundTransparency = 1,
         Font = Enum.Font.GothamSemibold,
-        TextSize = 11,
+        TextSize = 12,
         TextColor3 = col,
         Text = text,
     }, r)
@@ -3698,13 +3697,13 @@ local function chip(parent, text, cb)
         AutoButtonColor = false,
         ClipsDescendants = true,
         Font = Enum.Font.GothamBold,
-        TextSize = 9,
+        TextSize = 10,
         TextColor3 = TEXT,
         Text = text,
         TextTruncate = Enum.TextTruncate.AtEnd,
         ZIndex = 7,
     }, parent)
-    corner(b, 7)
+    corner(b, 8)
     local sc = Instance.new("UIScale", b)
     b.MouseButton1Click:Connect(function()
         tween(b, { BackgroundColor3 = ACCENT, TextColor3 = BG }, 0.09)
@@ -3727,43 +3726,43 @@ end
 
 local function chipGrid(rows, cols)
     local f = create("Frame", {
-        Size = UDim2.new(1, -2, 0, rows * 26),
+        Size = UDim2.new(1, -2, 0, rows * 30),
         BackgroundTransparency = 1,
         ZIndex = 7,
     }, S.panel)
     local g = Instance.new("UIGridLayout", f)
-    g.CellSize = UDim2.new(1 / cols, -3, 0, 22)
-    g.CellPadding = UDim2.fromOffset(3, 3)
+    g.CellSize = UDim2.new(1 / cols, -4, 0, 26)
+    g.CellPadding = UDim2.fromOffset(4, 4)
     return f
 end
 
 local function slider(text, min, max, default, cb, step, fmt)
     local r = create("Frame", {
-        Size = UDim2.new(1, -2, 0, 38),
+        Size = UDim2.new(1, -2, 0, 46),
         BackgroundColor3 = ROW,
         BackgroundTransparency = 0.14,
         BorderSizePixel = 0,
         ZIndex = 7,
     }, S.panel)
-    corner(r, 9)
+    corner(r, 10)
 
     create("TextLabel", {
-        Size = UDim2.new(1, -58, 0, 14),
-        Position = UDim2.fromOffset(11, 5),
+        Size = UDim2.new(1, -64, 0, 16),
+        Position = UDim2.fromOffset(13, 7),
         BackgroundTransparency = 1,
         Font = Enum.Font.Gotham,
-        TextSize = 11,
+        TextSize = 12,
         TextColor3 = TEXT,
         TextXAlignment = Enum.TextXAlignment.Left,
         Text = text,
     }, r)
 
     local v = create("TextLabel", {
-        Size = UDim2.fromOffset(46, 14),
-        Position = UDim2.new(1, -53, 0, 5),
+        Size = UDim2.fromOffset(52, 16),
+        Position = UDim2.new(1, -58, 0, 7),
         BackgroundTransparency = 1,
         Font = Enum.Font.GothamBold,
-        TextSize = 10,
+        TextSize = 11,
         TextColor3 = ACCENT,
         TextXAlignment = Enum.TextXAlignment.Right,
         Text = "",
@@ -3771,8 +3770,8 @@ local function slider(text, min, max, default, cb, step, fmt)
     if fmt then v.Text = fmt(default) else v.Text = tostring(default) end
 
     local bar = create("Frame", {
-        Size = UDim2.new(1, -22, 0, 4),
-        Position = UDim2.fromOffset(11, 26),
+        Size = UDim2.new(1, -26, 0, 4),
+        Position = UDim2.fromOffset(13, 32),
         BackgroundColor3 = OFF,
         BorderSizePixel = 0,
     }, r)
@@ -3869,8 +3868,8 @@ local function setTab(id)
     for k, p in pairs(S.pages) do
         if k == id then
             p.Visible = true
-            p.Position = UDim2.fromOffset(SIDE + 22, 108)
-            tween(p, { Position = UDim2.fromOffset(SIDE + 22, 102) }, 0.18)
+            p.Position = UDim2.fromOffset(SIDE + 26, 114)
+            tween(p, { Position = UDim2.fromOffset(SIDE + 26, 108) }, 0.18)
         else
             p.Visible = false
         end
@@ -4092,7 +4091,6 @@ local function build()
     end
 
     pcall(ensureGrade)
-    pcall(vigBuild)
 
     local tb = create("TextButton", {
         Size = UDim2.fromOffset(52, 20),
@@ -4151,7 +4149,7 @@ local function build()
         Visible = false,
         ZIndex = 1,
     }, S.gui)
-    corner(shell, 12)
+    corner(shell, 14)
     S.shell = shell
     S.shellScale = Instance.new("UIScale", shell)
 
@@ -4187,14 +4185,14 @@ local function build()
     end)
 
     local head = create("Frame", {
-        Size = UDim2.new(1, 0, 0, 44),
+        Size = UDim2.new(1, 0, 0, 50),
         BackgroundTransparency = 1,
         ZIndex = 8,
     }, shell)
 
     local dot = create("Frame", {
         Size = UDim2.fromOffset(8, 8),
-        Position = UDim2.fromOffset(16, 18),
+        Position = UDim2.fromOffset(18, 21),
         BackgroundColor3 = PINK,
         BorderSizePixel = 0,
         ZIndex = 9,
@@ -4214,7 +4212,7 @@ local function build()
     end)
 
     create("TextLabel", {
-        Position = UDim2.fromOffset(30, 11),
+        Position = UDim2.fromOffset(34, 14),
         Size = UDim2.fromOffset(280, 24),
         BackgroundTransparency = 1,
         Text = "SLEEPSCRIPT",
@@ -4227,7 +4225,7 @@ local function build()
 
     local close = create("TextButton", {
         Size = UDim2.fromOffset(26, 26),
-        Position = UDim2.new(1, -36, 0, 9),
+        Position = UDim2.new(1, -38, 0, 12),
         BackgroundColor3 = ROW,
         BackgroundTransparency = 0.1,
         Text = "×",
@@ -4250,21 +4248,21 @@ local function build()
     end)
 
     local tabBar = create("Frame", {
-        Position = UDim2.fromOffset(8, 48),
-        Size = UDim2.new(0, SIDE - 16, 1, -92),
+        Position = UDim2.fromOffset(10, 54),
+        Size = UDim2.new(0, SIDE - 18, 1, -104),
         BackgroundTransparency = 1,
         ZIndex = 8,
     }, shell)
 
     local tl = Instance.new("UIListLayout")
     tl.FillDirection = Enum.FillDirection.Vertical
-    tl.Padding = UDim.new(0, 4)
+    tl.Padding = UDim.new(0, 6)
     tl.SortOrder = Enum.SortOrder.LayoutOrder
     tl.Parent = tabBar
 
     create("Frame", {
-        Position = UDim2.fromOffset(SIDE, 46),
-        Size = UDim2.new(0, 1, 1, -62),
+        Position = UDim2.fromOffset(SIDE, 52),
+        Size = UDim2.new(0, 1, 1, -72),
         BackgroundColor3 = Color3.fromRGB(120, 115, 145),
         BackgroundTransparency = 0.55,
         BorderSizePixel = 0,
@@ -4272,8 +4270,8 @@ local function build()
     }, shell)
 
     create("Frame", {
-        Position = UDim2.fromOffset(SIDE, 74),
-        Size = UDim2.new(1, -(SIDE + 8), 0, 1),
+        Position = UDim2.fromOffset(SIDE, 82),
+        Size = UDim2.new(1, -(SIDE + 10), 0, 1),
         BackgroundColor3 = Color3.fromRGB(130, 125, 150),
         BackgroundTransparency = 0.55,
         BorderSizePixel = 0,
@@ -4281,8 +4279,8 @@ local function build()
     }, shell)
 
     S.categoryLabel = create("TextLabel", {
-        Position = UDim2.fromOffset(SIDE + 12, 78),
-        Size = UDim2.new(1, -(SIDE + 24), 0, 16),
+        Position = UDim2.fromOffset(SIDE + 16, 86),
+        Size = UDim2.new(1, -(SIDE + 28), 0, 18),
         BackgroundTransparency = 1,
         Text = "ВНЕШНОСТЬ",
         TextColor3 = Color3.fromRGB(200, 195, 215),
@@ -4295,7 +4293,7 @@ local function build()
     for i, t in ipairs(TABS) do
         local b = create("TextButton", {
             Name = t.id,
-            Size = UDim2.new(1, 0, 0, 26),
+            Size = UDim2.new(1, 0, 0, 30),
             LayoutOrder = i,
             BackgroundColor3 = ROW,
             BackgroundTransparency = 0.08,
@@ -4307,9 +4305,9 @@ local function build()
             AutoButtonColor = false,
             ZIndex = 8,
         }, tabBar)
-        corner(b, 7)
+        corner(b, 8)
         local pad = Instance.new("UIPadding", b)
-        pad.PaddingLeft = UDim.new(0, 10)
+        pad.PaddingLeft = UDim.new(0, 11)
         local bsc = Instance.new("UIScale", b)
         S.tabBtns[t.id] = b
         b.MouseButton1Click:Connect(function()
@@ -4330,11 +4328,11 @@ local function build()
         end)
 
         local p = create("ScrollingFrame", {
-            Size = UDim2.new(1, -(SIDE + 22), 1, -124),
-            Position = UDim2.fromOffset(SIDE + 12, 102),
+            Size = UDim2.new(1, -(SIDE + 26), 1, -134),
+            Position = UDim2.fromOffset(SIDE + 16, 108),
             BackgroundTransparency = 1,
             BorderSizePixel = 0,
-            ScrollBarThickness = 2,
+            ScrollBarThickness = 3,
             ScrollBarImageColor3 = ACCENT,
             ScrollBarImageTransparency = 0.35,
             ScrollingDirection = Enum.ScrollingDirection.Y,
@@ -4344,13 +4342,13 @@ local function build()
             ZIndex = 7,
         }, shell)
         local lay = Instance.new("UIListLayout", p)
-        lay.Padding = UDim.new(0, 5)
+        lay.Padding = UDim.new(0, 8)
         S.pages[t.id] = p
     end
 
     local foot = create("Frame", {
-        Size = UDim2.new(1, -(SIDE + 22), 0, 12),
-        Position = UDim2.new(0, SIDE + 12, 1, -16),
+        Size = UDim2.new(1, -(SIDE + 26), 0, 14),
+        Position = UDim2.new(0, SIDE + 16, 1, -20),
         BackgroundTransparency = 1,
         ZIndex = 8,
     }, shell)
@@ -4359,7 +4357,7 @@ local function build()
         Size = UDim2.new(1, 0, 1, 0),
         BackgroundTransparency = 1,
         Font = Enum.Font.GothamBold,
-        TextSize = 8,
+        TextSize = 9,
         TextColor3 = Color3.fromRGB(236, 176, 200),
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTransparency = 1,
@@ -4387,7 +4385,7 @@ local function build()
         CONFIG.force = v
         enforce()
         if v then status("фиксация: жёсткая") else status("фиксация: мягкая") end
-    end, 30)
+    end)
 
     -- Движение
     S.panel = S.pages.move
@@ -4436,9 +4434,7 @@ local function build()
     end)
     S.visSmooth = slider("Сила плавности", 0, 1, S.camSmooth, function(v)
         S.camSmooth = v
-        if not S.camSmoothOn and v > 0 then
-            S.camSmoothOn = true
-        end
+        if not S.camSmoothOn and v > 0 then S.camSmoothOn = true end
     end, 0.05, function(v) return string.format("%.2f", v) end)
     section("ТРЕТЬЕ ЛИЦО")
     S.setThird = row("Третье лицо (X)", S.thirdPerson, function(v)
@@ -4474,33 +4470,6 @@ local function build()
 
     -- Визуалы
     S.panel = S.pages.vis
-    section("ВИНЬЕТКА")
-    row("Затемнение по краям", S.vigOn, function(v)
-        setVig(v)
-        if v then status("виньетка включена") else status("виньетка выключена") end
-    end)
-    S.visVig = slider("Сила затемнения", 0.1, 1, S.vigPower, function(v)
-        S.vigPower = v
-        if not S.vigOn then setVig(true) end
-        vigApply()
-    end, 0.05, function(v) return string.format("%.2f", v) end)
-    local vigBox = chipGrid(1, 4)
-    local VIG_COLORS = {
-        { t = "Чёрный",  c = Color3.fromRGB(0, 0, 0) },
-        { t = "Серый",   c = Color3.fromRGB(90, 92, 100) },
-        { t = "Белый",   c = Color3.fromRGB(235, 240, 255) },
-        { t = "Фиолет",  c = Color3.fromRGB(60, 30, 110) },
-    }
-    for _, vc in ipairs(VIG_COLORS) do
-        local col = vc.c
-        chip(vigBox, vc.t, function()
-            S.vigColor = col
-            if not S.vigOn then setVig(true) end
-            vigApply()
-            status("края: " .. string.lower(vc.t))
-        end)
-    end
-
     section("ЧАСТИЦЫ ПРИЗЕМЛЕНИЯ")
     local landBox = chipGrid(7, 2)
     for _, lt in ipairs(LAND_LIST) do
@@ -4531,6 +4500,9 @@ local function build()
             end
         end)
     end
+    S.visCircSize = slider("Размер круга", 0.5, 2.5, S.circleSize, function(v)
+        S.circleSize = v
+    end, 0.1, function(v) return string.format("%.1f", v) end)
 
     section("ТРЕЙЛ")
     row("Трейл за игроком", S.trailOn, function(v)
@@ -4568,7 +4540,7 @@ local function build()
             end
         end)
     end
-    S.visHeadSize = slider("Размер украшения", 0.6, 2, S.headSize, function(v)
+    S.visHeadSize = slider("Размер украшения", 0.8, 3, S.headSize, function(v)
         S.headSize = v
         if HEAD.mode ~= "off" then setHead(HEAD.mode) end
     end, 0.1, function(v) return string.format("%.1f", v) end)
@@ -4596,23 +4568,23 @@ local function build()
         if S.rowTex then pcall(S.rowTex, S.texOff) end
         syncFps()
         if v then status("boost включён") else status("boost выключен") end
-    end, 30)
+    end)
     S.rowShadow = row("Тени off", S.shadowsOff, function(v)
         S.shadowsOff = v
         setShadows(v)
-    end, 28)
+    end)
     S.rowFx = row("Постэффекты и свет off", S.fxOff, function(v)
         S.fxOff = v
         setPostFx(v)
-    end, 28)
+    end)
     S.rowParts = row("Частицы off", S.partsOff, function(v)
         S.partsOff = v
         setParticles(v)
-    end, 28)
+    end)
     S.rowTex = row("Текстуры off", S.texOff, function(v)
         S.texOff = v
         setTextures(v)
-    end, 28)
+    end)
     S.visCap = slider("Лимит FPS", 30, 360, S.cap, function(v)
         setCap(v)
     end, 10)
@@ -4819,15 +4791,10 @@ local function applyCfg()
         S.visLandN(c.landCount)
     end
     if type(c.circleMode) == "string" then S.circleMode = c.circleMode end
-
-    if type(c.vigPower) == "number" and S.visVig then
-        S.vigPower = c.vigPower
-        S.visVig(c.vigPower)
+    if type(c.circleSize) == "number" and S.visCircSize then
+        S.circleSize = c.circleSize
+        S.visCircSize(c.circleSize)
     end
-    if type(c.vigColor) == "table" and type(c.vigColor[1]) == "number" then
-        S.vigColor = Color3.fromRGB(c.vigColor[1], c.vigColor[2], c.vigColor[3])
-    end
-    if c.vigOn == true then pcall(setVig, true) end
 
     if type(c.trailMode) == "string" then S.trailMode = c.trailMode end
     if type(c.trailWidth) == "number" and S.visTrailW then
